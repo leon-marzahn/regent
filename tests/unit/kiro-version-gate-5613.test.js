@@ -5,7 +5,7 @@
  * Every Kiro / Amazon Q call must present one current Kiro IDE identity.
  */
 import { createHash } from "crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const proxyFetchMock = vi.fn();
 vi.mock("../../open-sse/utils/proxyFetch.js", async (importOriginal) => ({

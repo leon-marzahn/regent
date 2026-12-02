@@ -1,7 +1,7 @@
 // A bare RESOURCE_EXHAUSTED from Antigravity (generic message, no details) is a refusal of the
 // request body, not a quota signal: it repeats for the same body every time, while real quota
 // errors carry reset info. It must not be retried, refresh quota, or lock the account's model.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const fetchMock = vi.fn();
 vi.mock("../../open-sse/utils/proxyFetch.js", () => ({

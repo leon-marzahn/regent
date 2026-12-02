@@ -1,7 +1,7 @@
 // Quota Tracker for the synthetic + deeprelay gateways. Payloads below are the
 // live-probed shapes from 2026-11-11 (real key), pinned here so a vendor shape
 // drift breaks the test instead of the dashboard.
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 
 vi.mock("../../open-sse/utils/proxyFetch.js", () => ({
   proxyAwareFetch: vi.fn(),

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import cloudflareAi from "../../open-sse/providers/registry/cloudflare-ai.js";
 import { getModelMeta, getModelUpstreamId } from "../../open-sse/config/providerModels.js";
 import { handleSystemoneCore, validateSystemonePayload } from "../../open-sse/handlers/systemoneCore.js";

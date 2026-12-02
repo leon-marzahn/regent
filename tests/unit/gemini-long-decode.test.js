@@ -2,7 +2,7 @@
 // Wire shapes probed live: the Gemini API takes a top-level continuationToken and Antigravity
 // takes request.continuationToken (both TYPE_BYTES); Hydrogen on Antigravity accepts
 // maxOutputTokens up to 1,000,000.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const fetchMock = vi.fn();
 vi.mock("../../open-sse/utils/proxyFetch.js", () => ({

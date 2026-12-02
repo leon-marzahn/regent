@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vite-plus/test";
 import {
   PI_THINKING_LEVELS,
   PI_DEFAULT_THINKING_LEVELS,

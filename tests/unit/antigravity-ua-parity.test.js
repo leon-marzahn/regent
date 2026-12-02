@@ -1,7 +1,7 @@
 // One version constant, one UA builder, shape-preserving MITM rewrite.
 // The MITM module is CJS and is the owner; the ESM shared.js side must import it.
 import { createRequire } from "module";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import {
   ANTIGRAVITY_IDE_USER_AGENT,
   ANTIGRAVITY_IDE_VERSION,

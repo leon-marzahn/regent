@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { getCapabilitiesForModel, setCatalogSource } from "open-sse/providers/capabilities.js";
 import { getDefaultModel, getModelsByProviderId } from "open-sse/config/providerModels.js";
 

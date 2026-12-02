@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import deeprelay from "../../open-sse/providers/registry/deeprelay.js";
 import { PROVIDERS, PROVIDER_MODELS } from "../../open-sse/providers/index.js";
