@@ -19,6 +19,7 @@ import { resolveGrokCliModels } from "open-sse/services/grokCliModels.js";
 import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js";
+import { createOpencodeFreeModelsResolver } from "open-sse/services/opencodeModels.js";
 import { updateProviderCredentials } from "@/sse/services/tokenRefresh";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { runWithProxyOptions, proxyOptionsFromConfig } from "open-sse/utils/proxyScope.js";
@@ -66,13 +67,20 @@ function comboSeatCapabilities(seat) {
   const slash = seat.indexOf("/");
   if (slash <= 0) return null;
   const alias = seat.slice(0, slash);
-  return getCapabilitiesForModel(ALIAS_TO_PROVIDER_ID[alias] || alias, seat.slice(slash + 1));
+  // Strip a trailing thinking-level override like "(max)" or "(high)" before the
+  // capability lookup — it is not part of the model id. Otherwise the lookup
+  // misses the provider-scoped catalog entry and falls through to a default.
+  const model = seat.slice(slash + 1).replace(/\([^()]+\)\s*$/, "").trim();
+  return getCapabilitiesForModel(ALIAS_TO_PROVIDER_ID[alias] || alias, model);
 }
+
+const resolveOpencodeFreeModels = createOpencodeFreeModelsResolver();
 
 // Per-provider live model resolvers. Each receives a connection record and
 // returns { models: [{ id, name? }, ...] } | null on failure.
 // Adding a provider here makes /v1/models prefer the live catalog for it.
 const LIVE_MODEL_RESOLVERS = {
+  opencode: resolveOpencodeFreeModels,
   kiro: async (conn) => {
     const result = await resolveKiroModels({
       accessToken: conn.accessToken,

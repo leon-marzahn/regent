@@ -34,6 +34,7 @@ const SECRET_EXACT = new Set([
   "sessionkey",
   // Secrets whose name doesn't say so (also encrypted at rest, src/lib/credentials/fields.js).
   "notifyresendkey",
+  "opendesigncontrolkey",
 ]);
 
 function normalizeKey(key) {
