@@ -59,8 +59,52 @@ export async function getClaudeUsage(accessToken, proxyOptions = null, options =
   return promise;
 }
 
+const DEFAULT_PLAN_NAME = "Claude Code";
+const PLAN_CACHE_TTL_MS = 3600000;
+const planCache = new Map();
+const PLAN_TIERS = {
+  claude_max: "Max",
+  claude_pro: "Pro",
+  claude_team: "Team",
+  claude_enterprise: "Enterprise",
+};
+
+export function claudePlanName(profile) {
+  const org = profile?.organization;
+  const account = profile?.account;
+  const tier =
+    PLAN_TIERS[org?.organization_type] ??
+    (account?.has_claude_max ? "Max" : account?.has_claude_pro ? "Pro" : null);
+  if (!tier) return DEFAULT_PLAN_NAME;
+  const multiplier = /_(\d+x)$/.exec(org?.rate_limit_tier || "")?.[1];
+  return multiplier ? `Claude ${tier} ${multiplier}` : `Claude ${tier}`;
+}
+
+async function getClaudePlanName(accessToken, proxyOptions) {
+  const hit = planCache.get(accessToken);
+  if (hit && hit.expiresAt > Date.now()) return hit.name;
+  try {
+    const res = await proxyAwareFetch(CLAUDE_CONFIG.profileUrl, {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${accessToken}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "anthropic-version": CLAUDE_CONFIG.apiVersion,
+        "User-Agent": CLAUDE_CONFIG.userAgent,
+      },
+    }, proxyOptions);
+    if (!res.ok) return hit?.name ?? DEFAULT_PLAN_NAME;
+    const name = claudePlanName(await res.json());
+    planCache.set(accessToken, { name, expiresAt: Date.now() + PLAN_CACHE_TTL_MS });
+    return name;
+  } catch {
+    return hit?.name ?? DEFAULT_PLAN_NAME;
+  }
+}
+
 async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
   try {
+    const pendingPlanName = getClaudePlanName(accessToken, proxyOptions);
     // Skip OAuth usage call while this token is cooling down from a recent 429
     const cooldownUntil = oauthCooldown.get(accessToken);
     if (cooldownUntil && Date.now() < cooldownUntil) {
@@ -133,7 +177,7 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
       }
 
       return {
-        plan: "Claude Code",
+        plan: await pendingPlanName,
         extraUsage: data.extra_usage ?? null,
         resetCredits: parseClaudeResetGrants(data.cedar_ember),
         quotas,
