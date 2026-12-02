@@ -64,6 +64,7 @@ export {
   saveRequestUsage, getUsageHistory, getUsageStats, getChartData,
   appendRequestLog, getRecentLogs,
 } from "./repos/usageRepo.js";
+export { getUsageBreakdown, BREAKDOWN_PERIODS } from "./repos/usageBreakdownRepo.js";
 
 // Request details
 export {

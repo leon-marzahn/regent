@@ -5,7 +5,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   EmptyState,
@@ -20,9 +20,10 @@ import {
   useFlashOnChange,
 } from "@/ui";
 import { cn } from "@/ui/cn";
-import { AreaChart, ShareBar, Spark, type Metric } from "./shared";
+import { AreaChart, Spark, type Metric } from "./shared";
 import { RequestDrawer } from "./RequestDrawer";
 import {
+  NO_SCOPE,
   PERIODS,
   cacheRate,
   fmtCost,
@@ -33,15 +34,25 @@ import {
   useUsage,
   type FeedItem,
   type Period,
+  type Scope,
   type Usage,
 } from "./useUsage";
 
 export function LiveTraffic() {
   const [period, setPeriod] = useState<Period>("today");
-  const { data, loadOlder, hasMore } = useUsage(period);
+  const [scope, setScope] = useState<Scope>(NO_SCOPE);
+  const { data, loadOlder, hasMore } = useUsage(period, scope);
   if (!data) return <p className="text-sm text-text-muted">Loading usage…</p>;
   return (
-    <Feed u={data} period={period} setPeriod={setPeriod} loadOlder={loadOlder} hasMore={hasMore} />
+    <Feed
+      u={data}
+      period={period}
+      setPeriod={setPeriod}
+      scope={scope}
+      setScope={setScope}
+      loadOlder={loadOlder}
+      hasMore={hasMore}
+    />
   );
 }
 
@@ -49,12 +60,16 @@ function Feed({
   u,
   period,
   setPeriod,
+  scope,
+  setScope,
   loadOlder,
   hasMore,
 }: {
   u: Usage;
   period: Period;
   setPeriod: (p: Period) => void;
+  scope: Scope;
+  setScope: (s: Scope) => void;
   loadOlder: () => Promise<void>;
   hasMore: boolean;
 }) {
@@ -139,6 +154,7 @@ function Feed({
     return () => window.removeEventListener("resize", measure);
   }, [drawerOpen]);
   const hasCredits = u.totals.credits > 0 || u.chart.some((p) => p.credits > 0);
+  const keyName = u.byKey.find((k) => k.key === scope.key)?.name ?? "Selected key";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -178,7 +194,15 @@ function Feed({
           <div>
             <h1 className="font-display text-3xl tracking-tight">Live traffic</h1>
             <p className="mt-1 text-sm text-text-muted">
-              Every request through the gateway. Click one to inspect it.
+              {scope.model ? (
+                <>
+                  Requests to <span className="font-mono text-text">{scope.model}</span>.
+                </>
+              ) : (
+                "Every request through the gateway."
+              )}{" "}
+              Click one to inspect it.
+              {scope.key && " This list isn't narrowed by key."}
             </p>
           </div>
           <Segmented<"all" | "errors">
@@ -328,6 +352,7 @@ function Feed({
         className={cn("space-y-4 lg:sticky lg:top-0 lg:self-start", selected && "lg:invisible")}
       >
         <Segmented<Period> value={period} onChange={setPeriod} options={PERIODS} />
+        <ScopeChips scope={scope} keyName={keyName} onChange={setScope} />
         <StatGrid
           className="sm:grid-cols-2"
           items={[
@@ -377,24 +402,18 @@ function Feed({
           </div>
           <AreaChart points={u.chart} metric={metric as Metric} height={90} />
         </Panel>
-        <Panel className="p-4">
-          <Eyebrow className="mb-3">Top models</Eyebrow>
-          <div className="space-y-2.5">
-            {topModels(u.byModel).map((m) => (
-              <div key={m.key} className="space-y-1">
-                <div className="flex justify-between gap-2 text-xs">
-                  <span className="truncate font-mono">{m.label}</span>
-                  <span className="shrink-0 tabular-nums text-text-muted">
-                    {m.credits ? `${m.credits.toFixed(1)} cr · ` : ""}
-                    {Math.round(m.share * 100)}%
-                  </span>
-                </div>
-                <ShareBar share={m.share} />
-              </div>
-            ))}
-          </div>
-        </Panel>
-        {u.byKey.length > 0 && <ByKey rows={u.byKey} />}
+        <ByModel
+          rows={u.byModel}
+          selected={scope.model}
+          onSelect={(model) => setScope({ ...scope, model })}
+        />
+        {u.byKey.length > 0 && (
+          <ByKey
+            rows={u.byKey}
+            selected={scope.key}
+            onSelect={(key) => setScope({ ...scope, key })}
+          />
+        )}
         <p className="flex items-center gap-1.5 text-[11px] text-text-subtle">
           <Kbd>j</Kbd>
           <Kbd>k</Kbd> step through requests once one is open
@@ -493,7 +512,9 @@ function FeedRow({
         <StatusDot status={failed ? "error" : "ok"} />
         <span className="min-w-0">
           <span className="block truncate font-mono text-xs">{r.model}</span>
-          <span className="block truncate text-[11px] text-text-muted">{r.providerName || r.provider}</span>
+          <span className="block truncate text-[11px] text-text-muted">
+            {r.providerName || r.provider}
+          </span>
         </span>
         <span className="text-right text-xs tabular-nums text-text-muted">
           {fmtTokens(r.inTokens)} <span className="text-text-subtle">→</span>{" "}
@@ -539,7 +560,9 @@ function MobileFeedRow({ r, now, failed }: { r: FeedItem; now: number; failed: b
           </span>
         </span>
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-text-muted">{r.providerName || r.provider}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] text-text-muted">
+            {r.providerName || r.provider}
+          </span>
           <span className="shrink-0 text-xs tabular-nums">
             {failed ? (
               <Tag tone="danger" mono>
@@ -569,8 +592,153 @@ function MobileFeedRow({ r, now, failed }: { r: FeedItem; now: number; failed: b
 
 const signedCost = (n: number) => (n < 0 ? `−${fmtCost(-n)}` : fmtCost(n));
 
-/** Per customer key: charged, upstream cost, and the margin between them. */
-export function ByKey({ rows }: { rows: Usage["byKey"] }) {
+function ScopeChips({
+  scope,
+  keyName,
+  onChange,
+}: {
+  scope: Scope;
+  keyName: string;
+  onChange: (s: Scope) => void;
+}) {
+  if (!scope.model && !scope.key) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {scope.model && (
+        <ScopeChip
+          label="Model"
+          value={scope.model}
+          mono
+          onClear={() => onChange({ ...scope, model: null })}
+        />
+      )}
+      {scope.key && (
+        <ScopeChip label="Key" value={keyName} onClear={() => onChange({ ...scope, key: null })} />
+      )}
+      {scope.model && scope.key && (
+        <Button size="sm" variant="ghost" onClick={() => onChange(NO_SCOPE)}>
+          Clear all
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ScopeChip({
+  label,
+  value,
+  mono,
+  onClear,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      title={`Stop filtering by ${label.toLowerCase()}`}
+      className="flex max-w-full items-center gap-1.5 rounded-full border border-accent-ring bg-accent-soft py-0.5 pl-2.5 pr-1.5 text-xs text-accent-text hover:bg-surface-2"
+    >
+      <span className="text-text-muted">{label}</span>
+      <span className={cn("truncate", mono && "font-mono")}>{value}</span>
+      <span className="material-symbols-outlined text-[14px]">close</span>
+    </button>
+  );
+}
+
+function DrillRow({
+  selected,
+  onSelect,
+  title,
+  children,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      title={title}
+      aria-pressed={selected}
+      className={cn(
+        "col-span-full grid grid-cols-subgrid items-center rounded px-1 py-1 text-left -mx-1 hover:bg-surface-2",
+        selected && "bg-accent-soft ring-1 ring-inset ring-accent-ring",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+const MODEL_ROWS = 8;
+
+export function ByModel({
+  rows,
+  selected,
+  onSelect,
+}: {
+  rows: Usage["byModel"];
+  selected: string | null;
+  onSelect: (model: string | null) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, MODEL_ROWS);
+  const hasCredits = rows.some((r) => r.credits > 0);
+  return (
+    <Panel className="p-4">
+      <Eyebrow className="mb-3">By model</Eyebrow>
+      {rows.length ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 gap-y-0.5 text-xs">
+          <span className="text-[11px] text-text-subtle">Model</span>
+          <span className="text-right text-[11px] text-text-subtle">Req</span>
+          <span className="text-right text-[11px] text-text-subtle">Tokens</span>
+          <span className="text-right text-[11px] text-text-subtle">
+            {hasCredits ? "Cost / cr" : "Cost"}
+          </span>
+          {shown.map((r) => (
+            <DrillRow
+              key={r.model}
+              selected={r.model === selected}
+              onSelect={() => onSelect(r.model === selected ? null : r.model)}
+            >
+              <span className="truncate font-mono" title={r.model}>
+                {r.model}
+              </span>
+              <span className="text-right tabular-nums">{r.requests.toLocaleString()}</span>
+              <span className="text-right tabular-nums text-text-muted">{fmtTokens(r.tokens)}</span>
+              <span className="text-right tabular-nums text-text-muted">
+                {r.credits ? `${r.credits.toFixed(1)} cr` : fmtCost(r.cost)}
+              </span>
+            </DrillRow>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-text-muted">No requests in this window.</p>
+      )}
+      {rows.length > MODEL_ROWS && (
+        <Button variant="ghost" size="sm" className="mt-3" onClick={() => setAll(!all)}>
+          {all ? "Show less" : `All ${rows.length} models`}
+        </Button>
+      )}
+    </Panel>
+  );
+}
+
+export function ByKey({
+  rows,
+  selected,
+  onSelect,
+}: {
+  rows: Usage["byKey"];
+  selected: string | null;
+  onSelect: (key: string | null) => void;
+}) {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, 5);
   const total = rows.reduce((t, r) => ({ cost: t.cost + r.cost, charge: t.charge + r.charge }), {
@@ -585,7 +753,7 @@ export function ByKey({ rows }: { rows: Usage["byKey"] }) {
           margin {signedCost(total.charge - total.cost)}
         </span>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 gap-y-2 text-xs">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 gap-y-0.5 text-xs">
         <span className="text-[11px] text-text-subtle">Key</span>
         <span className="text-right text-[11px] text-text-subtle">Charged</span>
         <span className="text-right text-[11px] text-text-subtle">Cost</span>
@@ -593,10 +761,13 @@ export function ByKey({ rows }: { rows: Usage["byKey"] }) {
         {shown.map((r) => {
           const margin = r.charge - r.cost;
           return (
-            <div key={r.key} className="contents">
-              <span className="truncate" title={`${r.requests.toLocaleString()} requests`}>
-                {r.name}
-              </span>
+            <DrillRow
+              key={r.key}
+              selected={r.key === selected}
+              onSelect={() => onSelect(r.key === selected ? null : r.key)}
+              title={`${r.requests.toLocaleString()} requests`}
+            >
+              <span className="truncate">{r.name}</span>
               <span className="text-right tabular-nums">{fmtCost(r.charge)}</span>
               <span className="text-right tabular-nums text-text-muted">{fmtCost(r.cost)}</span>
               <span
@@ -607,7 +778,7 @@ export function ByKey({ rows }: { rows: Usage["byKey"] }) {
               >
                 {signedCost(margin)}
               </span>
-            </div>
+            </DrillRow>
           );
         })}
       </div>
@@ -618,11 +789,6 @@ export function ByKey({ rows }: { rows: Usage["byKey"] }) {
       )}
     </Panel>
   );
-}
-
-function topModels(rows: Usage["byModel"]) {
-  const total = rows.reduce((a, r) => a + r.requests, 0) || 1;
-  return rows.slice(0, 5).map((r) => ({ ...r, share: r.requests / total }));
 }
 
 function LoadOlder({ onLoad }: { onLoad: () => Promise<void> }) {

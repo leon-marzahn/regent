@@ -18,7 +18,7 @@ function maskApiKey(key) {
  * Display info for a stored key reference (helpers/usageKeyRef.js). `keysById` maps
  * apiKeys.id → key record. A key deleted since (or never issued) gets a stable label.
  */
-function describeKeyRef(ref, keysById) {
+export function describeKeyRef(ref, keysById) {
   const id = keyIdFromRef(ref);
   const rec = id ? keysById[id] : null;
   if (rec) {
@@ -65,7 +65,7 @@ function scheduleStatsEvent(event, delayMs = 150) {
   statsEmitTimers[key]?.unref?.();
 }
 
-function getLocalDateKey(timestamp) {
+export function getLocalDateKey(timestamp) {
   const d = timestamp ? new Date(timestamp) : new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -424,7 +424,7 @@ export async function getUsageHistory(filter = {}) {
   }));
 }
 
-async function keysByIdMap() {
+export async function keysByIdMap() {
   const out = {};
   try {
     const { getApiKeys } = await import("./apiKeysRepo.js");
@@ -433,7 +433,7 @@ async function keysByIdMap() {
   return out;
 }
 
-function loadDaysInRange(adapter, maxDays) {
+export function loadDaysInRange(adapter, maxDays) {
   if (maxDays == null) {
     return adapter.all(`SELECT dateKey, data FROM usageDaily ORDER BY dateKey ASC`);
   }

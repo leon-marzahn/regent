@@ -14,11 +14,17 @@ export const PERIODS: { value: Period; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
+export interface Scope {
+  model: string | null;
+  key: string | null;
+}
+export const NO_SCOPE: Scope = { model: null, key: null };
+
 export interface ModelRow {
-  key: string;
-  label: string;
-  provider?: string;
+  model: string;
   requests: number;
+  tokens: number;
+  cost: number;
   credits: number;
 }
 
@@ -142,84 +148,91 @@ const recentItemOf = (r: Raw, i: number): FeedItem => ({
   logged: false,
 });
 
-/** byApiKey buckets are per key + model: fold them per key. Local (no key) is left out. */
-export function keyRows(byApiKey: Raw): KeyRow[] {
-  const out = new Map<string, KeyRow>();
-  for (const [k, v] of Object.entries(byApiKey)) {
-    if (k === "local-no-key") continue;
-    const id = String(v.keyId ?? v.keyName ?? k);
-    const row = out.get(id) ?? { key: id, name: v.keyName ?? id, requests: 0, cost: 0, charge: 0 };
-    row.requests += num(v.requests);
-    row.cost += num(v.cost);
-    row.charge += typeof v.charge === "number" ? v.charge : num(v.cost);
-    out.set(id, row);
-  }
-  return [...out.values()].sort((a, b) => b.charge - a.charge || b.requests - a.requests);
-}
+const tokensOf = (r: Raw) => num(r.promptTokens) + num(r.completionTokens);
 
-function statsPart(s: Raw) {
+export function breakdownPart(b: Raw) {
   return {
     totals: {
-      requests: num(s.totalRequests),
-      promptTokens: num(s.totalPromptTokens),
-      completionTokens: num(s.totalCompletionTokens),
-      cachedTokens: num(s.totalCachedTokens),
-      cost: num(s.totalCost),
-      credits: num(s.totalCredits),
+      requests: num(b.totals?.requests),
+      promptTokens: num(b.totals?.promptTokens),
+      completionTokens: num(b.totals?.completionTokens),
+      cachedTokens: num(b.totals?.cachedTokens),
+      cost: num(b.totals?.cost),
+      credits: num(b.totals?.credits),
     },
-    byModel: Object.entries((s.byModel ?? {}) as Raw)
-      .map(([k, v]) => ({
-        key: k,
-        label: v.rawModel ?? k,
-        provider: v.provider,
-        requests: num(v.requests),
-        credits: num(v.credits),
-      }))
-      .sort((a, b) => b.requests - a.requests),
-    byKey: keyRows(s.byApiKey ?? {}),
-    active: (s.activeRequests ?? []) as Active[],
-    perMinute: ((s.last10Minutes ?? []) as Raw[]).map((b) => num(b.requests)),
+    chart: ((b.chart ?? []) as Raw[]).map((p) => ({
+      label: String(p.label),
+      requests: num(p.requests),
+      tokens: tokensOf(p),
+      cost: num(p.cost),
+      credits: num(p.credits),
+    })),
+    byModel: ((b.models ?? []) as Raw[]).map((m) => ({
+      model: String(m.model),
+      requests: num(m.requests),
+      tokens: tokensOf(m),
+      cost: num(m.cost),
+      credits: num(m.credits),
+    })),
+    byKey: ((b.keys ?? []) as Raw[]).map((k) => ({
+      key: String(k.key),
+      name: String(k.name),
+      requests: num(k.requests),
+      cost: num(k.cost),
+      charge: num(k.charge),
+    })),
   };
 }
 
 const getJson = (url: string): Promise<Raw> =>
   fetch(url).then((r) => (r.ok ? r.json() : Promise.resolve({})));
 
-export function useUsage(period: Period) {
+function query(params: Record<string, string | number | null>) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v != null) q.set(k, String(v));
+  return q.toString();
+}
+
+const feedUrl = (page: number, model: string | null) =>
+  `/api/usage/request-details?${query({ page, pageSize: FEED_PAGE, summary: 1, model })}`;
+
+interface OlderPages {
+  model: string | null;
+  page: number;
+  items: FeedItem[];
+}
+
+export function useUsage(period: Period, scope: Scope) {
   const [data, setData] = useState<Usage | null>(null);
-  const [older, setOlder] = useState<FeedItem[]>([]);
-  const [olderPage, setOlderPage] = useState(1);
+  const [older, setOlder] = useState<OlderPages>({ model: null, page: 1, items: [] });
   const [hasMore, setHasMore] = useState(false);
-  const recent = useRef<Raw[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { model, key } = scope;
 
   const load = useCallback(async (): Promise<void> => {
-    let s: Raw, c: unknown, d: Raw;
+    let s: Raw, b: Raw, d: Raw;
     try {
-      [s, c, d] = await Promise.all([
+      [s, b, d] = await Promise.all([
         getJson(`/api/usage/stats?period=${period}`),
-        fetch(`/api/usage/chart?period=${period}`).then((r) => (r.ok ? r.json() : [])),
-        getJson(`/api/usage/request-details?page=1&pageSize=${FEED_PAGE}&summary=1`),
+        getJson(`/api/usage/breakdown?${query({ period, model, key })}`),
+        getJson(feedUrl(1, model)),
       ]);
     } catch {
       return; // Server unreachable; keep showing the last data until the next update.
     }
-    recent.current = s.recentRequests ?? [];
     const logged: FeedItem[] = (d.details ?? []).map(feedItemOf);
+    const recent = ((s.recentRequests ?? []) as Raw[])
+      .filter((r) => !model || r.model === model)
+      .map(recentItemOf);
     setHasMore(!!d.pagination?.hasNext);
     setData({
-      ...statsPart(s),
-      chart: (Array.isArray(c) ? c : []).map((p: Raw) => ({
-        label: p.label,
-        requests: num(p.requests),
-        tokens: num(p.tokens),
-        cost: num(p.cost),
-        credits: num(p.credits),
-      })),
-      feed: logged.length ? logged : recent.current.map(recentItemOf),
+      ...breakdownPart(b),
+      active: (s.activeRequests ?? []) as Active[],
+      perMinute: ((s.last10Minutes ?? []) as Raw[]).map((m) => num(m.requests)),
+      feed: logged.length ? logged : recent,
       logging: logged.length > 0,
     });
-  }, [period]);
+  }, [period, model, key]);
 
   // Initial load, then live: the stream pushes in-flight requests immediately;
   // everything else refetches at most once a second while traffic flows.
@@ -248,22 +261,24 @@ export function useUsage(period: Period) {
   }, [load]);
 
   /** Fetch the next page of older logged requests (user-initiated, appended at the bottom). */
+  const current = useMemo<OlderPages>(
+    () => (older.model === model ? older : { model, page: 1, items: [] }),
+    [older, model],
+  );
   const loadOlder = useCallback(async () => {
-    const page = olderPage + 1;
-    const d = await getJson(
-      `/api/usage/request-details?page=${page}&pageSize=${FEED_PAGE}&summary=1`,
-    );
-    setOlder((o) => [...o, ...((d.details ?? []) as Raw[]).map(feedItemOf)]);
-    setOlderPage(page);
+    const page = current.page + 1;
+    const d = await getJson(feedUrl(page, model));
+    const items = ((d.details ?? []) as Raw[]).map(feedItemOf);
+    setOlder({ model, page, items: [...current.items, ...items] });
     setHasMore(!!d.pagination?.hasNext);
-  }, [olderPage]);
+  }, [current, model]);
 
   const merged = useMemo(() => {
     if (!data) return null;
-    if (!older.length) return data;
+    if (!current.items.length) return data;
     const seen = new Set(data.feed.map((r) => r.id));
-    return { ...data, feed: [...data.feed, ...older.filter((r) => !seen.has(r.id))] };
-  }, [data, older]);
+    return { ...data, feed: [...data.feed, ...current.items.filter((r) => !seen.has(r.id))] };
+  }, [data, current.items]);
 
   return { data: merged, loadOlder, hasMore: hasMore && !!data?.logging };
 }
