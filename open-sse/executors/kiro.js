@@ -442,9 +442,7 @@ export class KiroExecutor extends BaseExecutor {
           if (fallbackResult?.response?.ok) {
             return fallbackResult;
           }
-          if (fallbackResult?.response) {
-            return fallbackResult;
-          }
+          args.log?.warn?.("KIRO", `CreateResponse fallback answered ${fallbackResult?.response?.status ?? "nothing"}; keeping the original 429`);
         } catch (err) {
           args.log?.error?.("KIRO", `CreateResponse fallback failed: ${err && err.message || err}`);
         }

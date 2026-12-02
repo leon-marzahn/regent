@@ -7,6 +7,9 @@
 
 import { AWS_REGION_PATTERN } from "../config/awsConstants.js";
 import { KIRO_RUNTIME_REGIONS } from "../config/kiroConstants.js";
+import { FORMATS } from "../translator/formats.js";
+import { HTTP_STATUS } from "../config/runtimeConfig.js";
+import { buildStreamErrorBytes } from "./streamHelpers.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -368,7 +371,8 @@ export function transformCreateResponseStreamToSSE(responseStream, model) {
         controller.close();
       } catch (err) {
         try {
-          controller.error(err);
+          controller.enqueue(buildStreamErrorBytes(HTTP_STATUS.BAD_GATEWAY, err?.message || String(err), FORMATS.OPENAI));
+          controller.close();
         } catch {}
       }
     },

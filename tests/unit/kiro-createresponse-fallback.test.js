@@ -363,5 +363,46 @@ describe("Kiro CreateResponse (/v1/responses) adapter", () => {
       expect(crSpy).not.toHaveBeenCalled();
       expect(res.response.status).toBe(200);
     });
+
+    it("keeps the legacy 429 when the CreateResponse fallback also fails", async () => {
+      const executor = new KiroExecutor();
+      vi.spyOn(executor, "executeCreateResponse").mockResolvedValue({
+        response: new Response("forbidden", { status: 403 }),
+        url: "https://runtime.us-east-1.kiro.dev/v1/responses",
+        headers: {},
+        transformedBody: {}
+      });
+      vi.spyOn(Object.getPrototypeOf(KiroExecutor.prototype), "execute").mockResolvedValue({
+        response: new Response(JSON.stringify({ reason: "USER_REQUEST_RATE_EXCEEDED" }), { status: 429 }),
+        url: "https://runtime.us-east-1.kiro.dev/generateAssistantResponse",
+        headers: {},
+        transformedBody: {}
+      });
+
+      const res = await executor.execute({
+        model: "kr/claude-opus-5.5",
+        body: { conversationState: { currentMessage: { userInputMessage: { content: "hi" } } } },
+        credentials: { accessToken: "tok" }
+      });
+      expect(res.response.status).toBe(429);
+    });
+  });
+
+  it("ends a failed CreateResponse stream with an SSE error, an error finish and [DONE]", async () => {
+    const encoder = new TextEncoder();
+    const readable = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"partial"}\n\n'));
+        controller.enqueue(encoder.encode('data: {"type":"response.failed","response":{"error":{"message":"boom"}}}\n\n'));
+        controller.close();
+      }
+    });
+
+    const result = await new Response(transformCreateResponseStreamToSSE(readable, "claude-opus-5.5")).text();
+
+    expect(result).toContain("partial");
+    expect(result).toMatch(/data: \{"error":\{[^\n]*boom/);
+    expect(result).toContain('"finish_reason":"error"');
+    expect(result.trimEnd().endsWith("data: [DONE]")).toBe(true);
   });
 });
