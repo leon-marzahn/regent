@@ -6,7 +6,12 @@ import { describeKeyRef, getLocalDateKey, keysByIdMap, loadDaysInRange } from ".
 const HOUR_MS = 3600000;
 const HOURLY_SLOTS = 24;
 const DAYS_BY_PERIOD = { "7d": 7, "30d": 30, "60d": 60 };
-const LOCAL_KEY_NAME = "Local (no key)";
+const UNKNOWN_MODEL = "unknown";
+export const UNATTRIBUTED_KEY = "unattributed";
+const SPECIAL_KEY_NAMES = {
+  [NO_KEY_BUCKET]: "Local (no key)",
+  [UNATTRIBUTED_KEY]: "Unattributed (older data)",
+};
 
 export const BREAKDOWN_PERIODS = new Set(["today", "24h", "7d", "30d", "60d", "all"]);
 
@@ -55,7 +60,7 @@ function historySlices(db, period, now) {
     slices.push({
       slot,
       keyRef: r.apiKey || NO_KEY_BUCKET,
-      model: r.model || "unknown",
+      model: r.model || UNKNOWN_MODEL,
       counts: {
         requests: 1,
         promptTokens: t.prompt_tokens || t.input_tokens || r.promptTokens || 0,
@@ -88,6 +93,26 @@ function bucketKeyRef(bucketId, bucket) {
   return bucketId.split("|")[0] || NO_KEY_BUCKET;
 }
 
+const hasBuckets = (group) => !!group && Object.keys(group).length > 0;
+
+function dayBuckets(day) {
+  if (hasBuckets(day.byApiKey)) {
+    return Object.entries(day.byApiKey).map(([id, bucket]) => ({
+      keyRef: bucketKeyRef(id, bucket),
+      model: bucket.rawModel || id.split("|")[1] || UNKNOWN_MODEL,
+      bucket,
+    }));
+  }
+  if (hasBuckets(day.byModel)) {
+    return Object.entries(day.byModel).map(([id, bucket]) => ({
+      keyRef: UNATTRIBUTED_KEY,
+      model: bucket.rawModel || id.split("|")[0] || UNKNOWN_MODEL,
+      bucket,
+    }));
+  }
+  return day.requests ? [{ keyRef: UNATTRIBUTED_KEY, model: UNKNOWN_MODEL, bucket: day }] : [];
+}
+
 function dailySlices(db, period, now) {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
@@ -99,11 +124,11 @@ function dailySlices(db, period, now) {
     const slot = slotByDateKey.get(row.dateKey);
     if (slot == null) continue;
     const day = parseJson(row.data, {}) || {};
-    for (const [bucketId, b] of Object.entries(day.byApiKey || {})) {
+    for (const { keyRef, model, bucket: b } of dayBuckets(day)) {
       slices.push({
         slot,
-        keyRef: bucketKeyRef(bucketId, b),
-        model: b.rawModel || bucketId.split("|")[1] || "unknown",
+        keyRef,
+        model,
         counts: {
           requests: b.requests || 0,
           promptTokens: b.promptTokens || 0,
@@ -151,8 +176,7 @@ export async function getUsageBreakdown(period, { model = null, key = null } = {
   }
 
   const keysById = await keysByIdMap();
-  const keyName = (ref) =>
-    ref === NO_KEY_BUCKET ? LOCAL_KEY_NAME : describeKeyRef(ref, keysById).keyName;
+  const keyName = (ref) => SPECIAL_KEY_NAMES[ref] ?? describeKeyRef(ref, keysById).keyName;
   return {
     totals,
     chart,

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { BREAKDOWN_PERIODS, getUsageBreakdown } from "@/lib/db/index.js";
+import { BREAKDOWN_PERIODS, UNATTRIBUTED_KEY, getUsageBreakdown } from "@/lib/db/index.js";
 import { NO_KEY_BUCKET, isKeyRef } from "@/lib/db/helpers/usageKeyRef.js";
 
 export const dynamic = "force-dynamic";
 
 const MAX_MODEL_LENGTH = 200;
 
-const isKeyFilter = (key) => key === NO_KEY_BUCKET || isKeyRef(key);
+const isKeyFilter = (key) => key === NO_KEY_BUCKET || key === UNATTRIBUTED_KEY || isKeyRef(key);
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);

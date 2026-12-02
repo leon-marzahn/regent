@@ -196,6 +196,34 @@ function query(params: Record<string, string | number | null>) {
 const feedUrl = (page: number, model: string | null) =>
   `/api/usage/request-details?${query({ page, pageSize: FEED_PAGE, summary: 1, model })}`;
 
+const LOGGING_PROBE_URL = "/api/usage/request-details?page=1&pageSize=1&summary=1";
+
+export function assembleUsage({
+  stats,
+  breakdown,
+  details,
+  anyLogged,
+  model,
+}: {
+  stats: Raw;
+  breakdown: Raw;
+  details: Raw;
+  anyLogged: Raw;
+  model: string | null;
+}): Usage {
+  const logging = (anyLogged.details ?? []).length > 0;
+  const recent = ((stats.recentRequests ?? []) as Raw[])
+    .filter((r) => !model || r.model === model)
+    .map(recentItemOf);
+  return {
+    ...breakdownPart(breakdown),
+    active: (stats.activeRequests ?? []) as Active[],
+    perMinute: ((stats.last10Minutes ?? []) as Raw[]).map((m) => num(m.requests)),
+    feed: logging ? ((details.details ?? []) as Raw[]).map(feedItemOf) : recent,
+    logging,
+  };
+}
+
 interface OlderPages {
   model: string | null;
   page: number;
@@ -207,31 +235,27 @@ export function useUsage(period: Period, scope: Scope) {
   const [older, setOlder] = useState<OlderPages>({ model: null, page: 1, items: [] });
   const [hasMore, setHasMore] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestLoad = useRef(0);
   const { model, key } = scope;
 
   const load = useCallback(async (): Promise<void> => {
-    let s: Raw, b: Raw, d: Raw;
+    const loadId = ++latestLoad.current;
+    let s: Raw, b: Raw, d: Raw, anyLogged: Raw | null;
     try {
-      [s, b, d] = await Promise.all([
+      [s, b, d, anyLogged] = await Promise.all([
         getJson(`/api/usage/stats?period=${period}`),
         getJson(`/api/usage/breakdown?${query({ period, model, key })}`),
         getJson(feedUrl(1, model)),
+        model ? getJson(LOGGING_PROBE_URL) : null,
       ]);
     } catch {
       return; // Server unreachable; keep showing the last data until the next update.
     }
-    const logged: FeedItem[] = (d.details ?? []).map(feedItemOf);
-    const recent = ((s.recentRequests ?? []) as Raw[])
-      .filter((r) => !model || r.model === model)
-      .map(recentItemOf);
+    if (loadId !== latestLoad.current) return;
     setHasMore(!!d.pagination?.hasNext);
-    setData({
-      ...breakdownPart(b),
-      active: (s.activeRequests ?? []) as Active[],
-      perMinute: ((s.last10Minutes ?? []) as Raw[]).map((m) => num(m.requests)),
-      feed: logged.length ? logged : recent,
-      logging: logged.length > 0,
-    });
+    setData(
+      assembleUsage({ stats: s, breakdown: b, details: d, anyLogged: anyLogged ?? d, model }),
+    );
   }, [period, model, key]);
 
   // Initial load, then live: the stream pushes in-flight requests immediately;

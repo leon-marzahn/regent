@@ -1,5 +1,14 @@
-import { describe, it, expect } from "vite-plus/test";
-import { claudePlanName } from "../../open-sse/services/usage/claude.js";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vite-plus/test";
+
+vi.mock("../../open-sse/utils/proxyFetch.js", () => ({ proxyAwareFetch: vi.fn() }));
+
+const { proxyAwareFetch } = await import("../../open-sse/utils/proxyFetch.js");
+const { claudePlanName, getClaudePlanName } = await import("../../open-sse/services/usage/claude.js");
+
+const profile = (organization_type, rate_limit_tier) => ({
+  ok: true,
+  json: async () => ({ organization: { organization_type, rate_limit_tier } }),
+});
 
 describe("claudePlanName", () => {
   it("names the Max tier with its rate-limit multiplier", () => {
@@ -28,5 +37,40 @@ describe("claudePlanName", () => {
     expect(claudePlanName({ account: { has_claude_pro: true } })).toBe("Claude Pro");
     expect(claudePlanName({ organization: { organization_type: "api" } })).toBe("Claude Code");
     expect(claudePlanName(null)).toBe("Claude Code");
+  });
+});
+
+describe("getClaudePlanName", () => {
+  beforeEach(() => {
+    proxyAwareFetch.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads the profile once and serves the plan from cache after that", async () => {
+    proxyAwareFetch.mockResolvedValue(profile("claude_max", "default_claude_max_20x"));
+    expect(await getClaudePlanName("tok-ok")).toBe("Claude Max 20x");
+    expect(await getClaudePlanName("tok-ok")).toBe("Claude Max 20x");
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(1);
+    expect(proxyAwareFetch.mock.calls[0][1].headers.Authorization).toBe("Bearer tok-ok");
+  });
+
+  it("remembers a failed lookup so a token without profile access isn't asked every time", async () => {
+    proxyAwareFetch.mockResolvedValue({ ok: false, status: 403 });
+    expect(await getClaudePlanName("tok-403")).toBe("Claude Code");
+    expect(await getClaudePlanName("tok-403")).toBe("Claude Code");
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(1);
+
+    proxyAwareFetch.mockRejectedValue(new Error("network down"));
+    expect(await getClaudePlanName("tok-throws")).toBe("Claude Code");
+  });
+
+  it("gives up on a slow profile call instead of holding the quota result", async () => {
+    vi.useFakeTimers();
+    proxyAwareFetch.mockReturnValue(new Promise(() => {}));
+    const plan = getClaudePlanName("tok-slow");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await plan).toBe("Claude Code");
   });
 });

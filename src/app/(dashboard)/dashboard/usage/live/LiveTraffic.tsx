@@ -5,11 +5,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   EmptyState,
   Eyebrow,
+  FilterChip,
+  FilterRow,
   Kbd,
   Panel,
   Segmented,
@@ -117,6 +119,10 @@ function Feed({
     setSelectedId(null);
     setFrozen(null);
   };
+  const changeScope = (next: Scope) => {
+    resume();
+    setScope(next);
+  };
 
   const inFlight = u.active.reduce((a, x) => a + x.count, 0);
   const rpm = u.perMinute.length ? u.perMinute[u.perMinute.length - 1] : 0;
@@ -196,7 +202,7 @@ function Feed({
             <p className="mt-1 text-sm text-text-muted">
               {scope.model ? (
                 <>
-                  Requests to <span className="font-mono text-text">{scope.model}</span>.
+                  Requests to <span className="break-all font-mono text-text">{scope.model}</span>.
                 </>
               ) : (
                 "Every request through the gateway."
@@ -323,6 +329,10 @@ function Feed({
                 <p className="px-2.5 py-6 text-center text-[12px] text-text-muted">
                   No failed requests in this window.
                 </p>
+              ) : scope.model && logged ? (
+                <p className="px-2.5 py-6 text-center text-[12px] text-text-muted">
+                  No logged requests for this model.
+                </p>
               ) : (
                 <EmptyState icon="sensors" className="m-4">
                   Waiting for traffic…
@@ -352,7 +362,7 @@ function Feed({
         className={cn("space-y-4 lg:sticky lg:top-0 lg:self-start", selected && "lg:invisible")}
       >
         <Segmented<Period> value={period} onChange={setPeriod} options={PERIODS} />
-        <ScopeChips scope={scope} keyName={keyName} onChange={setScope} />
+        <ScopeChips scope={scope} keyName={keyName} onChange={changeScope} />
         <StatGrid
           className="sm:grid-cols-2"
           items={[
@@ -405,13 +415,13 @@ function Feed({
         <ByModel
           rows={u.byModel}
           selected={scope.model}
-          onSelect={(model) => setScope({ ...scope, model })}
+          onSelect={(model) => changeScope({ ...scope, model })}
         />
         {u.byKey.length > 0 && (
           <ByKey
             rows={u.byKey}
             selected={scope.key}
-            onSelect={(key) => setScope({ ...scope, key })}
+            onSelect={(key) => changeScope({ ...scope, key })}
           />
         )}
         <p className="flex items-center gap-1.5 text-[11px] text-text-subtle">
@@ -605,7 +615,7 @@ function ScopeChips({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {scope.model && (
-        <ScopeChip
+        <FilterChip
           label="Model"
           value={scope.model}
           mono
@@ -613,7 +623,7 @@ function ScopeChips({
         />
       )}
       {scope.key && (
-        <ScopeChip label="Key" value={keyName} onClear={() => onChange({ ...scope, key: null })} />
+        <FilterChip label="Key" value={keyName} onClear={() => onChange({ ...scope, key: null })} />
       )}
       {scope.model && scope.key && (
         <Button size="sm" variant="ghost" onClick={() => onChange(NO_SCOPE)}>
@@ -621,58 +631,6 @@ function ScopeChips({
         </Button>
       )}
     </div>
-  );
-}
-
-function ScopeChip({
-  label,
-  value,
-  mono,
-  onClear,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  onClear: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClear}
-      title={`Stop filtering by ${label.toLowerCase()}`}
-      className="flex max-w-full items-center gap-1.5 rounded-full border border-accent-ring bg-accent-soft py-0.5 pl-2.5 pr-1.5 text-xs text-accent-text hover:bg-surface-2"
-    >
-      <span className="text-text-muted">{label}</span>
-      <span className={cn("truncate", mono && "font-mono")}>{value}</span>
-      <span className="material-symbols-outlined text-[14px]">close</span>
-    </button>
-  );
-}
-
-function DrillRow({
-  selected,
-  onSelect,
-  title,
-  children,
-}: {
-  selected: boolean;
-  onSelect: () => void;
-  title?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      title={title}
-      aria-pressed={selected}
-      className={cn(
-        "col-span-full grid grid-cols-subgrid items-center rounded px-1 py-1 text-left -mx-1 hover:bg-surface-2",
-        selected && "bg-accent-soft ring-1 ring-inset ring-accent-ring",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -702,10 +660,10 @@ export function ByModel({
             {hasCredits ? "Cost / cr" : "Cost"}
           </span>
           {shown.map((r) => (
-            <DrillRow
+            <FilterRow
               key={r.model}
               selected={r.model === selected}
-              onSelect={() => onSelect(r.model === selected ? null : r.model)}
+              onToggle={() => onSelect(r.model === selected ? null : r.model)}
             >
               <span className="truncate font-mono" title={r.model}>
                 {r.model}
@@ -715,7 +673,7 @@ export function ByModel({
               <span className="text-right tabular-nums text-text-muted">
                 {r.credits ? `${r.credits.toFixed(1)} cr` : fmtCost(r.cost)}
               </span>
-            </DrillRow>
+            </FilterRow>
           ))}
         </div>
       ) : (
@@ -761,10 +719,10 @@ export function ByKey({
         {shown.map((r) => {
           const margin = r.charge - r.cost;
           return (
-            <DrillRow
+            <FilterRow
               key={r.key}
               selected={r.key === selected}
-              onSelect={() => onSelect(r.key === selected ? null : r.key)}
+              onToggle={() => onSelect(r.key === selected ? null : r.key)}
               title={`${r.requests.toLocaleString()} requests`}
             >
               <span className="truncate">{r.name}</span>
@@ -778,7 +736,7 @@ export function ByKey({
               >
                 {signedCost(margin)}
               </span>
-            </DrillRow>
+            </FilterRow>
           );
         })}
       </div>

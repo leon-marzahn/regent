@@ -61,6 +61,8 @@ export async function getClaudeUsage(accessToken, proxyOptions = null, options =
 
 const DEFAULT_PLAN_NAME = "Claude Code";
 const PLAN_CACHE_TTL_MS = 3600000;
+const PLAN_FAILURE_TTL_MS = 600000;
+const PLAN_LOOKUP_TIMEOUT_MS = 5000;
 const planCache = new Map();
 const PLAN_TIERS = {
   claude_max: "Max",
@@ -80,9 +82,14 @@ export function claudePlanName(profile) {
   return multiplier ? `Claude ${tier} ${multiplier}` : `Claude ${tier}`;
 }
 
-async function getClaudePlanName(accessToken, proxyOptions) {
-  const hit = planCache.get(accessToken);
-  if (hit && hit.expiresAt > Date.now()) return hit.name;
+function rememberPlanName(accessToken, name, ttlMs) {
+  const now = Date.now();
+  for (const [token, entry] of planCache) if (entry.expiresAt <= now) planCache.delete(token);
+  planCache.set(accessToken, { name, expiresAt: now + ttlMs });
+  return name;
+}
+
+async function fetchPlanName(accessToken, proxyOptions) {
   try {
     const res = await proxyAwareFetch(CLAUDE_CONFIG.profileUrl, {
       method: "GET",
@@ -93,18 +100,30 @@ async function getClaudePlanName(accessToken, proxyOptions) {
         "User-Agent": CLAUDE_CONFIG.userAgent,
       },
     }, proxyOptions);
-    if (!res.ok) return hit?.name ?? DEFAULT_PLAN_NAME;
-    const name = claudePlanName(await res.json());
-    planCache.set(accessToken, { name, expiresAt: Date.now() + PLAN_CACHE_TTL_MS });
-    return name;
+    return res.ok ? claudePlanName(await res.json()) : null;
   } catch {
-    return hit?.name ?? DEFAULT_PLAN_NAME;
+    return null;
   }
+}
+
+export function getClaudePlanName(accessToken, proxyOptions = null) {
+  const hit = planCache.get(accessToken);
+  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.name);
+  const fallback = hit?.name ?? DEFAULT_PLAN_NAME;
+  const lookup = fetchPlanName(accessToken, proxyOptions).then((name) =>
+    name
+      ? rememberPlanName(accessToken, name, PLAN_CACHE_TTL_MS)
+      : rememberPlanName(accessToken, fallback, PLAN_FAILURE_TTL_MS)
+  );
+  const timeout = new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), PLAN_LOOKUP_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  return Promise.race([lookup, timeout]);
 }
 
 async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
   try {
-    const pendingPlanName = getClaudePlanName(accessToken, proxyOptions);
     // Skip OAuth usage call while this token is cooling down from a recent 429
     const cooldownUntil = oauthCooldown.get(accessToken);
     if (cooldownUntil && Date.now() < cooldownUntil) {
@@ -177,7 +196,7 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
       }
 
       return {
-        plan: await pendingPlanName,
+        plan: await getClaudePlanName(accessToken, proxyOptions),
         extraUsage: data.extra_usage ?? null,
         resetCredits: parseClaudeResetGrants(data.cedar_ember),
         quotas,

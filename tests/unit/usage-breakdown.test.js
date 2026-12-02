@@ -33,6 +33,47 @@ afterAll(() => {
   delete process.env.DATA_DIR;
 });
 
+describe("getUsageBreakdown on rollups without per-key buckets", () => {
+  async function rewriteToday(mutate) {
+    const { getAdapter } = await import("@/lib/db/driver.js");
+    const adapter = await getAdapter();
+    const row = adapter.get(`SELECT dateKey, data FROM usageDaily ORDER BY dateKey DESC LIMIT 1`);
+    const original = row.data;
+    const day = JSON.parse(original);
+    mutate(day);
+    adapter.run(`UPDATE usageDaily SET data = ? WHERE dateKey = ?`, [JSON.stringify(day), row.dateKey]);
+    return () => adapter.run(`UPDATE usageDaily SET data = ? WHERE dateKey = ?`, [original, row.dateKey]);
+  }
+
+  it("counts per-model buckets under an unattributed key", async () => {
+    const restore = await rewriteToday((day) => delete day.byApiKey);
+    try {
+      const b = await db.getUsageBreakdown("7d");
+      expect(b.totals).toMatchObject({ requests: 4, promptTokens: 71 });
+      expect(b.keys).toEqual([
+        expect.objectContaining({ key: "unattributed", name: "Unattributed (older data)", requests: 4 }),
+      ]);
+      expect(b.models.map((m) => m.model).sort()).toEqual(["gpt-4", "gpt-mini"]);
+    } finally {
+      restore();
+    }
+  });
+
+  it("falls back to the day totals when there are no buckets at all", async () => {
+    const restore = await rewriteToday((day) => {
+      delete day.byApiKey;
+      delete day.byModel;
+    });
+    try {
+      const b = await db.getUsageBreakdown("7d");
+      expect(b.totals).toMatchObject({ requests: 4, promptTokens: 71 });
+      expect(b.models).toEqual([expect.objectContaining({ model: "unknown", requests: 4 })]);
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe.each(["today", "7d"])("getUsageBreakdown (%s)", (period) => {
   it("totals everything without a filter, and lists every model and key", async () => {
     const b = await db.getUsageBreakdown(period);
