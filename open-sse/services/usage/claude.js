@@ -89,37 +89,45 @@ function rememberPlanName(accessToken, name, ttlMs) {
   return name;
 }
 
+function oauthHeaders(accessToken) {
+  return {
+    "Authorization": `Bearer ${accessToken}`,
+    "anthropic-beta": "oauth-2025-04-20",
+    "anthropic-version": CLAUDE_CONFIG.apiVersion,
+    "User-Agent": CLAUDE_CONFIG.userAgent,
+  };
+}
+
+function abortAfter(ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  timer.unref?.();
+  return { signal: controller.signal, done: () => clearTimeout(timer) };
+}
+
 async function fetchPlanName(accessToken, proxyOptions) {
+  const deadline = abortAfter(PLAN_LOOKUP_TIMEOUT_MS);
   try {
     const res = await proxyAwareFetch(CLAUDE_CONFIG.profileUrl, {
       method: "GET",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "anthropic-beta": "oauth-2025-04-20",
-        "anthropic-version": CLAUDE_CONFIG.apiVersion,
-        "User-Agent": CLAUDE_CONFIG.userAgent,
-      },
+      headers: oauthHeaders(accessToken),
+      signal: deadline.signal,
     }, proxyOptions);
     return res.ok ? claudePlanName(await res.json()) : null;
   } catch {
     return null;
+  } finally {
+    deadline.done();
   }
 }
 
-export function getClaudePlanName(accessToken, proxyOptions = null) {
+export async function getClaudePlanName(accessToken, proxyOptions = null) {
   const hit = planCache.get(accessToken);
-  if (hit && hit.expiresAt > Date.now()) return Promise.resolve(hit.name);
-  const fallback = hit?.name ?? DEFAULT_PLAN_NAME;
-  const lookup = fetchPlanName(accessToken, proxyOptions).then((name) =>
-    name
-      ? rememberPlanName(accessToken, name, PLAN_CACHE_TTL_MS)
-      : rememberPlanName(accessToken, fallback, PLAN_FAILURE_TTL_MS)
-  );
-  const timeout = new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), PLAN_LOOKUP_TIMEOUT_MS);
-    timer.unref?.();
-  });
-  return Promise.race([lookup, timeout]);
+  if (hit && hit.expiresAt > Date.now()) return hit.name;
+  const name = await fetchPlanName(accessToken, proxyOptions);
+  return name
+    ? rememberPlanName(accessToken, name, PLAN_CACHE_TTL_MS)
+    : rememberPlanName(accessToken, hit?.name ?? DEFAULT_PLAN_NAME, PLAN_FAILURE_TTL_MS);
 }
 
 async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
@@ -134,12 +142,7 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
     // cedar_ember=1 adds the "limit reset" grant block (same flag Claude Code sends)
     const oauthResponse = await proxyAwareFetch(`${CLAUDE_CONFIG.oauthUsageUrl}?cedar_ember=1`, {
       method: "GET",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "anthropic-beta": "oauth-2025-04-20",
-        "anthropic-version": CLAUDE_CONFIG.apiVersion,
-        "User-Agent": CLAUDE_CONFIG.userAgent,
-      },
+      headers: oauthHeaders(accessToken),
     }, proxyOptions);
 
     if (oauthResponse.ok) {
@@ -249,13 +252,7 @@ export async function consumeClaudeResetGrant(accessToken, grantId, proxyOptions
   if (!accessToken) throw new Error("No Claude access token available. Please re-authorize the connection.");
   if (!/^[a-z0-9_-]{1,40}$/.test(grantId || "")) throw new Error("Invalid reset grant id.");
 
-  const headers = {
-    "Authorization": `Bearer ${accessToken}`,
-    "anthropic-beta": "oauth-2025-04-20",
-    "anthropic-version": CLAUDE_CONFIG.apiVersion,
-    "User-Agent": CLAUDE_CONFIG.userAgent,
-    "Content-Type": "application/json",
-  };
+  const headers = { ...oauthHeaders(accessToken), "Content-Type": "application/json" };
 
   const profileRes = await proxyAwareFetch(CLAUDE_CONFIG.profileUrl, { method: "GET", headers }, proxyOptions);
   const profile = await profileRes.json().catch(() => null);

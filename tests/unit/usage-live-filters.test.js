@@ -102,6 +102,41 @@ describe("Usage page filters", () => {
     expect(breakdownUrls().at(-1)).not.toMatch(/model=|key=/);
   });
 
+  it("follows a new filter while the feed is paused", async () => {
+    await act(async () => root.render(page()));
+    await settle();
+    await click(button("Pause"));
+    expect(button("Pause")).toBeUndefined();
+    await click(button("model-4"));
+    expect(container.querySelector('[data-req="r1-model-4"]')).not.toBeNull();
+    expect(container.querySelector('[data-req="r1-model-0"]')).toBeNull();
+    expect(button("Pause")).toBeDefined();
+  });
+
+  it("ignores a slow answer for a filter that has since changed", async () => {
+    await act(async () => root.render(page()));
+    await settle();
+    let release;
+    const stale = new Promise((resolve) => {
+      release = () =>
+        resolve({
+          ok: true,
+          json: async () => ({ totals: {}, chart: [], models: [{ model: "stale-model" }] }),
+        });
+    });
+    fetchMock.mockImplementation(async (url) =>
+      url.startsWith("/api/usage/breakdown") && url.includes("model=model-5")
+        ? stale
+        : { ok: true, json: async () => routes(url) },
+    );
+    await click(button("model-5"));
+    await click(button("Model"));
+    await act(async () => release());
+    await settle();
+    expect(button("stale-model")).toBeUndefined();
+    expect(button("model-5")).toBeDefined();
+  });
+
   it("loads older requests for the chosen model", async () => {
     await act(async () => root.render(page()));
     await settle();

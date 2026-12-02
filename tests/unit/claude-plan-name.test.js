@@ -66,11 +66,19 @@ describe("getClaudePlanName", () => {
     expect(await getClaudePlanName("tok-throws")).toBe("Claude Code");
   });
 
-  it("gives up on a slow profile call instead of holding the quota result", async () => {
+  it("aborts a slow profile call and remembers the fallback", async () => {
     vi.useFakeTimers();
-    proxyAwareFetch.mockReturnValue(new Promise(() => {}));
+    proxyAwareFetch.mockImplementation(
+      (_url, { signal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(new Error("aborted"))),
+        ),
+    );
     const plan = getClaudePlanName("tok-slow");
     await vi.advanceTimersByTimeAsync(5000);
     expect(await plan).toBe("Claude Code");
+    expect(proxyAwareFetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(await getClaudePlanName("tok-slow")).toBe("Claude Code");
+    expect(proxyAwareFetch).toHaveBeenCalledTimes(1);
   });
 });

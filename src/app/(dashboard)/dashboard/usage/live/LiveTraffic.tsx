@@ -359,7 +359,10 @@ function Feed({
       </div>
 
       <aside
-        className={cn("space-y-4 lg:sticky lg:top-0 lg:self-start", selected && "lg:invisible")}
+        className={cn(
+          "min-w-0 space-y-4 lg:sticky lg:top-0 lg:self-start",
+          selected && "lg:invisible",
+        )}
       >
         <Segmented<Period> value={period} onChange={setPeriod} options={PERIODS} />
         <ScopeChips scope={scope} keyName={keyName} onChange={changeScope} />
