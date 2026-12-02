@@ -22,7 +22,7 @@ const { PlanEditor, PlanDialog, planSummary, usePricePlans } = await import(
 const { KeyCard } = await import("@/app/(dashboard)/dashboard/endpoint/gatehouse/KeyCard");
 const { PricePlans } = await import("@/app/(dashboard)/dashboard/profile/settings/PricePlans");
 const { ByKey } = await import("@/app/(dashboard)/dashboard/usage/live/LiveTraffic");
-const { keyRows } = await import("@/app/(dashboard)/dashboard/usage/live/useUsage");
+const { breakdownPart } = await import("@/app/(dashboard)/dashboard/usage/live/useUsage");
 const { BudgetMeter } = await import("@/ui/budget/Budget");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -305,17 +305,27 @@ describe("Settings → Customer pricing", () => {
 });
 
 describe("Usage → By key", () => {
-  it("folds per-model buckets per key, skips local, and falls back to cost", () => {
-    const rows = keyRows({
-      "local-no-key": { requests: 9, cost: 9, charge: 9 },
-      "a|m1": { keyId: "k1", keyName: "Acme", requests: 2, cost: 1, charge: 2 },
-      "a|m2": { keyId: "k1", keyName: "Acme", requests: 1, cost: 1, charge: 1 },
-      "b|m1": { keyName: "Old", requests: 1, cost: 4 },
+  it("reads the breakdown's key rows, summing tokens per model", () => {
+    const part = breakdownPart({
+      models: [{ model: "m1", requests: 2, promptTokens: 10, completionTokens: 5, cost: 1 }],
+      keys: [{ key: "id:k1", name: "Acme", requests: 3, cost: 2, charge: 3 }],
     });
-    expect(rows).toEqual([
-      { key: "Old", name: "Old", requests: 1, cost: 4, charge: 4 },
-      { key: "k1", name: "Acme", requests: 3, cost: 2, charge: 3 },
-    ]);
+    expect(part.byModel).toEqual([{ model: "m1", requests: 2, tokens: 15, cost: 1, credits: 0 }]);
+    expect(part.byKey).toEqual([{ key: "id:k1", name: "Acme", requests: 3, cost: 2, charge: 3 }]);
+  });
+
+  it("toggles a key as the drill-down filter", async () => {
+    const onSelect = vi.fn();
+    const rows = [{ key: "id:k1", name: "Acme", requests: 1, cost: 1, charge: 2 }];
+    const row = () => all("button[aria-pressed]").find((b) => b.textContent.startsWith("Acme"));
+    await render(h(ByKey, { rows, selected: null, onSelect }));
+    expect(row().getAttribute("aria-pressed")).toBe("false");
+    await click(row());
+    expect(onSelect).toHaveBeenLastCalledWith("id:k1");
+    await render(h(ByKey, { rows, selected: "id:k1", onSelect }));
+    expect(row().getAttribute("aria-pressed")).toBe("true");
+    await click(row());
+    expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
   it("shows charged, cost and margin (negative in red) and expands past five keys", async () => {
@@ -326,7 +336,7 @@ describe("Usage → By key", () => {
       cost: 2,
       charge: i === 0 ? 1 : 3,
     }));
-    await render(h(ByKey, { rows }));
+    await render(h(ByKey, { rows, selected: null, onSelect: () => {} }));
     expect(document.body.textContent).toContain("−$1.00");
     expect(document.body.textContent).not.toContain("Key 5");
     await click(button("All 6 keys"));

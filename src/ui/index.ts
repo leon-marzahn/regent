@@ -7,6 +7,7 @@ export { Field, Input, Select, SearchInput, Kbd, Textarea, inputClass } from "./
 export { Segmented, type SegmentedOption } from "./Segmented";
 export { StatusDot, StatusLabel } from "./StatusDot";
 export { Tag } from "./Tag";
+export { FilterChip, FilterRow } from "./Filter";
 export { Panel, SectionTitle, Eyebrow, EmptyState } from "./Panel";
 export { StatGrid, InlineStat, type StatItem } from "./Stat";
 export { ListRow, ListGroup, ListAddRow } from "./ListRow";
