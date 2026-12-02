@@ -174,6 +174,23 @@ describe("Anthropic streaming usage (message_start carries cache, message_delta 
     expect(merged.cache_read_input_tokens).toBe(200);
     expect(merged.completion_tokens).toBe(50);
   });
+
+  it("keeps message_start input when a cache-bearing message_delta omits input_tokens", () => {
+    const start = extractUsage({ type: "message_start", message: { usage: { input_tokens: 5000, output_tokens: 1 } } });
+    const delta = extractUsage({ type: "message_delta", usage: { output_tokens: 200, cache_read_input_tokens: 4000 } });
+    const canon = canonicalizeUsage(mergeUsage(start, delta));
+    expect(canon.prompt_tokens).toBe(9000);
+    expect(canon.cached_tokens).toBe(4000);
+    expect(canon.completion_tokens).toBe(200);
+  });
+
+  it("takes the non-cached input from a message_delta that reports it with cache (Alibaba Token Plan)", () => {
+    const start = extractUsage({ type: "message_start", message: { usage: { input_tokens: 5000, output_tokens: 1 } } });
+    const delta = extractUsage({ type: "message_delta", usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 4000 } });
+    const canon = canonicalizeUsage(mergeUsage(start, delta));
+    expect(canon.prompt_tokens).toBe(5000);
+    expect(canon.cached_tokens).toBe(4000);
+  });
 });
 
 describe("Kiro usage pass-through", () => {
