@@ -1,13 +1,12 @@
 # REVIEW.md
 
-How to review a PR in this repo. Written for a reviewer agent that did not write the change; CLAUDE.md covers how to build, this file covers how to check.
+How to review a change in this repo. CLAUDE.md covers how to build, this file covers how to check.
 
-Review happens on the pushed branch **before** the PR is opened, and every change gets one. Assume nobody else will run it: do the hands-on checks yourself rather than inferring them from the code or the author's report. Changes to the request path, pricing/billing, budgets or auth always get hands-on requests against a fake OpenAI-compatible upstream.
+Do the hands-on checks yourself rather than inferring them from the code or the author's report. Changes to the request path, pricing/billing, budgets or auth always get hands-on requests against a fake OpenAI-compatible upstream.
 
 ## Setup
 
 ```bash
-git fetch origin <branch> && git checkout <branch>
 bun install --frozen-lockfile        # always, before anything else
 ```
 Use `bunx vp …` if `vp` isn't on PATH. Run your own instance on a free port with a throwaway data dir (all state, usage included, follows `DATA_DIR`); never `bun run dev`, which binds 20127 (likely a developer's own server) and reads the real `~/.regent`:
@@ -15,8 +14,6 @@ Use `bunx vp …` if `vp` isn't on PATH. Run your own instance on a free port wi
 DATA_DIR="$(mktemp -d)" PORT=20137 NEXT_PUBLIC_BASE_URL=http://localhost:20137 bunx next dev --webpack --port 20137
 ```
 Log in with the default password `123456`; seed what you need through the dashboard or API (`scripts/pr-shots/seed.mjs` shows how). Stop the server when done.
-
-**Never push to or edit the branch or PR.** You report; the author fixes.
 
 ## Order of review
 
@@ -66,20 +63,5 @@ Log in with the default password `123456`; seed what you need through the dashbo
 - Migrations: numbered after master's latest, apply on an empty DB and on an existing one; the PR's Merge Danger says it's hard to undo.
 
 ### 5. The PR itself
-- Summary / Evidence / Merge Danger present (see the `pr` skill), security note present, no attribution lines, Conventional Commit title.
+- Summary / Evidence / Merge Danger present, security note present, no attribution lines, Conventional Commit title.
 - Evidence shows the actual state that changed (dialog open, error shown), demo data only (the repo is public).
-
-## Report format
-
-```
-Verdict: approve | needs changes
-
-Findings (most severe first):
-1. [security|bug|ui|design|tests] file:line — what's wrong
-   Repro: steps / request / viewport
-   Fix: suggestion
-
-Verified hands-on: …
-Only read, not run: …
-```
-Say plainly what you did not check. A short "approve" with a clear list of what you ran beats a long review of code you only read.
