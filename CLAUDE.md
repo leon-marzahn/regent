@@ -30,7 +30,7 @@ bun run build && PORT=20128 HOSTNAME=0.0.0.0 bun run start           # productio
 - Formatting (`vp fmt`) is scoped by an allow-list in `vite.config.ts` `fmt.ignorePatterns` to fork-owned files only, so upstream files keep their style and merges stay clean. Add new fork-owned files/dirs there.
 
 ### Working in a fresh worktree (agents)
-Run `bun install --frozen-lockfile` before your first typecheck/lint/test: tool-created worktrees may skip the `SessionStart` hook (`.claude/hooks/ensure-deps.sh`), and it is a ~1s no-op on a complete install. If `vp` is not found (some setups define it only as an interactive-shell function), use `bunx vp …` or the `bun run` scripts. Chromium for browser scripts: `bunx playwright@1.63.0 install chromium`.
+Run `bun install --frozen-lockfile` before your first typecheck/lint/test: a fresh worktree has no `node_modules`, and it is a ~1s no-op on a complete install. If `vp` is not found (some setups define it only as an interactive-shell function), use `bunx vp …` or the `bun run` scripts. Chromium for browser scripts: `bunx playwright@1.63.0 install chromium`.
 
 ### PRs (agents)
 - Push your branch and stop: a reviewer agent tests it per `REVIEW.md` before a PR is opened. Open the PR once the review passes.
