@@ -1,4 +1,13 @@
 
+# v102.7.0 (2026-12-03)
+
+## Features
+- **usage**: Filter usage by model, drill down by key, show the Claude plan (#191)
+- **management**: Add antigravity usage support (#193)
+
+## 9router sync
+- **sync**: 9router 0.5.123 (#187)
+
 # v102.6.2 (2026-11-20)
 
 ## Fixes
