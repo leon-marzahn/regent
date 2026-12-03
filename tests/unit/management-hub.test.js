@@ -29,7 +29,7 @@ describe("v0 management hub", () => {
     expect((await GET(...req("GET", "auth-files"))).status).toBe(401);
   });
 
-  it("lists Kiro and Claude Code accounts as claude auth files, prefixed by provider", async () => {
+  it("lists Kiro, Claude Code, and Antigravity accounts as claude auth files, prefixed by provider", async () => {
     getProviderConnections.mockImplementation(async ({ provider }) =>
       provider === "kiro"
         ? [
@@ -40,7 +40,9 @@ describe("v0 management hub", () => {
           ]
         : provider === "claude"
           ? [{ id: "c1", email: "max@example.com", authType: "oauth", isActive: true }]
-          : [],
+          : provider === "antigravity"
+            ? [{ id: "ag1", email: "dev@gmail.com", authType: "oauth", isActive: true }]
+            : [],
     );
     const res = await GET(...req("GET", "auth-files"));
     const file = (id, email, disabled) => ({ id, auth_index: id, provider: "claude", email, disabled });
@@ -51,9 +53,10 @@ describe("v0 management hub", () => {
         file("k3", "Kiro · API Key", false),
         file("k4", "Kiro · OAuth Account", false),
         file("c1", "Claude · max@example.com", false),
+        file("ag1", "Antigravity · dev@gmail.com", false),
       ],
     });
-    expect(getProviderConnections).toHaveBeenCalledTimes(2);
+    expect(getProviderConnections).toHaveBeenCalledTimes(3);
   });
 
   it("answers api-call for a Claude Code account in Anthropic's usage shape", async () => {
@@ -156,5 +159,113 @@ describe("v0 management hub", () => {
     const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "k1" } }))).json();
     expect(out.status_code).toBe(502);
     expect(JSON.parse(out.body).error).toContain("quotas: credit");
+  });
+
+  it("answers api-call for an Antigravity paid account with 5h, weekly, and per-family limits", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "ag1", provider: "antigravity" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        plan: "Google AI Pro",
+        quotas: {
+          gemini_session: { used: 100, total: 1000, resetAt: "2026-12-03T18:00:00.000Z", remainingPercentage: 90 },
+          gemini_weekly: { used: 250, total: 1000, resetAt: "2026-12-10T00:00:00.000Z", remainingPercentage: 75 },
+          gemini_argon_weekly: { used: 570, total: 1000, resetAt: "2026-12-09T08:00:00.000Z", remainingPercentage: 43 },
+          claude_gpt_session: { used: 400, total: 1000, resetAt: "2026-12-03T17:00:00.000Z", remainingPercentage: 60 },
+          claude_gpt_weekly: { used: 807, total: 1000, resetAt: "2026-12-08T12:00:00.000Z", remainingPercentage: 19.3 },
+        },
+      }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: { utilization: 40, resets_at: "2026-12-03T17:00:00.000Z" },
+      seven_day: { utilization: 80.7, resets_at: "2026-12-08T12:00:00.000Z" },
+      limits: [
+        { kind: "weekly_scoped", percent: 10, resets_at: "2026-12-03T18:00:00.000Z", scope: { model: { display_name: "Gemini (5h)" } } },
+        { kind: "weekly_scoped", percent: 25, resets_at: "2026-12-10T00:00:00.000Z", scope: { model: { display_name: "Gemini (Weekly)" } } },
+        { kind: "weekly_scoped", percent: 57, resets_at: "2026-12-09T08:00:00.000Z", scope: { model: { display_name: "Gemini 4 Argon (Weekly)" } } },
+        { kind: "weekly_scoped", percent: 40, resets_at: "2026-12-03T17:00:00.000Z", scope: { model: { display_name: "Claude & GPT (5h)" } } },
+        { kind: "weekly_scoped", percent: 80.7, resets_at: "2026-12-08T12:00:00.000Z", scope: { model: { display_name: "Claude & GPT (Weekly)" } } },
+      ],
+    });
+  });
+
+  it("answers api-call for an Antigravity free-tier account with weekly quotas only", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "ag1", provider: "antigravity" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        plan: "Starter",
+        quotas: {
+          gemini_weekly: { used: 0, total: 1000, resetAt: "2026-12-10T00:00:00.000Z", remainingPercentage: 100 },
+          claude_gpt_weekly: { used: 1000, total: 1000, resetAt: "2026-12-08T12:00:00.000Z", remainingPercentage: 0 },
+        },
+      }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: null,
+      seven_day: { utilization: 100, resets_at: "2026-12-08T12:00:00.000Z" },
+      limits: [
+        { kind: "weekly_scoped", percent: 0, resets_at: "2026-12-10T00:00:00.000Z", scope: { model: { display_name: "Gemini (Weekly)" } } },
+        { kind: "weekly_scoped", percent: 100, resets_at: "2026-12-08T12:00:00.000Z", scope: { model: { display_name: "Claude & GPT (Weekly)" } } },
+      ],
+    });
+  });
+
+  it("falls back to per-model Antigravity quotas when summary buckets are absent", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "ag1", provider: "antigravity" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        plan: "Pro",
+        quotas: {
+          "gemini-3.8-flash-high": { used: 150, total: 1000, resetAt: "2026-12-03T19:00:00.000Z", remainingPercentage: 85 },
+          "gemini-4-argon-high": { used: 570, total: 1000, resetAt: "2026-12-03T20:00:00.000Z", remainingPercentage: 43 },
+          "claude-sonnet-4-6": { used: 290, total: 1000, resetAt: "2026-12-03T18:00:00.000Z", remainingPercentage: 71 },
+        },
+      }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: { utilization: 57, resets_at: "2026-12-03T20:00:00.000Z" },
+      seven_day: null,
+      limits: [
+        { kind: "weekly_scoped", percent: 15, resets_at: "2026-12-03T19:00:00.000Z", scope: { model: { display_name: "Gemini (5h)" } } },
+        { kind: "weekly_scoped", percent: 57, resets_at: "2026-12-03T20:00:00.000Z", scope: { model: { display_name: "Gemini 4 Argon (5h)" } } },
+        { kind: "weekly_scoped", percent: 29, resets_at: "2026-12-03T18:00:00.000Z", scope: { model: { display_name: "Claude & GPT (5h)" } } },
+      ],
+    });
+  });
+
+  it("does not duplicate an exhausted Antigravity weekly limit as a 5h session bucket", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "ag1", provider: "antigravity" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        quotas: {
+          "gemini-3.8-flash-high": { used: 1000, total: 1000, resetAt: "2026-12-10T06:00:00.000Z", remainingPercentage: 0 },
+          gemini_weekly: { used: 1000, total: 1000, resetAt: "2026-12-10T06:00:00.000Z", remainingPercentage: 0 },
+        },
+      }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: null,
+      seven_day: { utilization: 100, resets_at: "2026-12-10T06:00:00.000Z" },
+      limits: [
+        { kind: "weekly_scoped", percent: 100, resets_at: "2026-12-10T06:00:00.000Z", scope: { model: { display_name: "Gemini (Weekly)" } } },
+      ],
+    });
+  });
+
+  it("reports an Antigravity account whose usage can't be read", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "ag1", provider: "antigravity" });
+    usageGET.mockResolvedValue(
+      Response.json({ message: "Antigravity quota API access forbidden. Chat may still work.", quotas: {} }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
+    expect(out.status_code).toBe(502);
+    expect(JSON.parse(out.body).error).toContain("access forbidden");
   });
 });
