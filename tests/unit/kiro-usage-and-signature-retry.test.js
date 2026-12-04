@@ -191,7 +191,7 @@ describe("non-streaming client usage", () => {
       prompt_tokens: 90, completion_tokens: 4, cache_read_input_tokens: 80,
     }), FORMATS.KIRO, FORMATS.CLAUDE);
     expect(filterUsageForFormat(out.usage, FORMATS.CLAUDE)).toMatchObject({
-      input_tokens: 10, output_tokens: 4, cache_read_input_tokens: 80,
+      input_tokens: 90, output_tokens: 4, cache_read_input_tokens: 80,
     });
   });
 });

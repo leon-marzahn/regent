@@ -92,11 +92,10 @@ describe("OpenAI Responses usage across the pivot", () => {
   it("reports claude usage on response.completed so Codex can auto-compact", async () => {
     const output = await runTransform(CLAUDE_CHUNKS_WITH_USAGE, FORMATS.CLAUDE, "claude");
 
-    // prompt side = input + cache_read + cache_creation = 1500 + 12000 + 300.
     expect(completedResponse(output).usage).toEqual({
-      input_tokens: 13800 + 2000, // + client context buffer
+      input_tokens: 13800,
       output_tokens: 42,
-      total_tokens: 13842 + 2000,
+      total_tokens: 13842,
       input_tokens_details: { cached_tokens: 12000 },
     });
   });

@@ -21,9 +21,7 @@ vi.mock("@/lib/notify/index.js", () => ({ notify: vi.fn(async () => ({ ok: true 
 // ---------- fake upstream ----------
 
 const MODEL = "fake-model";
-// Client-facing usage carries a context-safety buffer on prompt tokens (usageTracking.js);
-// recorded/billed usage never does.
-const CLIENT_PROMPT_BUFFER = 2000;
+const CLIENT_PROMPT_BUFFER = 0;
 const USAGE = { prompt_tokens: 1234, completion_tokens: 567, total_tokens: 1801 };
 const PRICE = { input: 2, output: 8 }; // USD per 1M tokens
 const COST = (USAGE.prompt_tokens * PRICE.input + USAGE.completion_tokens * PRICE.output) / 1e6;

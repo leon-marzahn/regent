@@ -77,9 +77,8 @@ describe("OpenAI client, OpenAI-format upstream (passthrough)", () => {
     expect(recorded()).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
     // No usage-only chunk for a client that did not ask for one.
     expect(events.some((e) => Array.isArray(e.choices) && e.choices.length === 0)).toBe(false);
-    // The finish chunk still carries usage for the client (with the context buffer).
     const finish = events.find((e) => e.choices?.[0]?.finish_reason);
-    expect(finish.usage).toMatchObject({ prompt_tokens: 11 + 2000, completion_tokens: 7 });
+    expect(finish.usage).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
   });
 
   it("forwards the trailer when the client asked for it", async () => {
@@ -123,9 +122,8 @@ describe("estimates are recorded without the context buffer", () => {
     const expected = estimateUsage(fullBody, "Hello there".length, FORMATS.OPENAI);
     expect(recorded().prompt_tokens).toBe(expected.prompt_tokens);
     expect(recorded().prompt_tokens).toBeLessThan(2000);
-    // The client still sees the buffered figure.
     const finish = events.find((e) => e.choices?.[0]?.finish_reason);
-    expect(finish.usage.prompt_tokens).toBe(expected.prompt_tokens + 2000);
+    expect(finish.usage.prompt_tokens).toBe(expected.prompt_tokens);
   });
 });
 

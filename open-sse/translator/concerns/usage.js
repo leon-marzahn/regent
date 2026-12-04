@@ -1,3 +1,5 @@
+import { FORMATS } from "../formats.js";
+
 // Cache-write count from an OpenAI-shaped prompt_tokens_details: ours (buildUsage) is
 // cache_creation_tokens, OpenRouter reports cache_write_tokens. undefined when absent.
 export function openaiCacheWriteTokens(details) {
@@ -107,4 +109,90 @@ export function toOpenAIUsage(raw, kind) {
   const extract = USAGE_EXTRACTORS[kind];
   if (!extract || !raw || typeof raw !== "object") return null;
   return buildUsage(extract(raw));
+}
+
+export function claudeUsageFromOpenAI(usage) {
+  const cacheRead = n(usage?.prompt_tokens_details?.cached_tokens);
+  const cacheCreate = n(openaiCacheWriteTokens(usage?.prompt_tokens_details));
+  return {
+    input_tokens: Math.max(0, n(usage?.prompt_tokens) - cacheRead - cacheCreate),
+    output_tokens: n(usage?.completion_tokens),
+    cache_read_input_tokens: cacheRead,
+    cache_creation_input_tokens: cacheCreate,
+  };
+}
+
+function copyDefined(target, source, keys) {
+  if (!source || typeof source !== "object") return target;
+  for (const key of keys) {
+    if (source[key] !== undefined) target[key] = source[key];
+  }
+  return target;
+}
+
+function mergeDetail(rawDetail, patch) {
+  return rawDetail && typeof rawDetail === "object" ? { ...rawDetail, ...patch } : patch;
+}
+
+function buildUsageFromCanonical(canonical) {
+  return buildUsage({
+    promptTokens: canonical.prompt_tokens,
+    completionTokens: canonical.completion_tokens,
+    totalTokens: canonical.total_tokens,
+    cachedTokens: canonical.cached_tokens,
+    cacheCreationTokens: canonical.cache_creation_input_tokens,
+    reasoningTokens: canonical.reasoning_tokens || 0,
+  });
+}
+
+const USAGE_FORMAT_ALIASES = {
+  [FORMATS.GEMINI_CLI]: FORMATS.GEMINI,
+  [FORMATS.ANTIGRAVITY]: FORMATS.GEMINI,
+  [FORMATS.OPENAI_RESPONSE]: FORMATS.OPENAI_RESPONSES,
+};
+
+export function resolveUsageFormat(format) {
+  return USAGE_FORMAT_ALIASES[format] || format;
+}
+
+const CLIENT_FORMATTERS = {
+  [FORMATS.CLAUDE]: (canonical, raw) => {
+    const cached = canonical.cached_tokens || 0;
+    const cacheCreation = canonical.cache_creation_input_tokens || 0;
+    const out = {
+      input_tokens: Math.max(0, canonical.prompt_tokens - cached - cacheCreation),
+      output_tokens: canonical.completion_tokens,
+    };
+    if (cached > 0 || raw?.cache_read_input_tokens !== undefined) {
+      out.cache_read_input_tokens = cached;
+    }
+    if (cacheCreation > 0 || raw?.cache_creation_input_tokens !== undefined) {
+      out.cache_creation_input_tokens = cacheCreation;
+    }
+    return copyDefined(out, raw, ["cache_creation", "server_tool_use", "service_tier", "estimated"]);
+  },
+  [FORMATS.OPENAI_RESPONSES]: (canonical, raw) => {
+    const cached = canonical.cached_tokens || 0;
+    const reasoning = canonical.reasoning_tokens || 0;
+    const out = {
+      input_tokens: canonical.prompt_tokens,
+      output_tokens: canonical.completion_tokens,
+      total_tokens: canonical.total_tokens,
+    };
+    if (cached > 0 || raw?.input_tokens_details?.cached_tokens !== undefined) {
+      out.input_tokens_details = mergeDetail(raw?.input_tokens_details, { cached_tokens: cached });
+    }
+    if (reasoning > 0 || raw?.output_tokens_details?.reasoning_tokens !== undefined) {
+      out.output_tokens_details = mergeDetail(raw?.output_tokens_details, { reasoning_tokens: reasoning });
+    }
+    return copyDefined(out, raw, ["estimated"]);
+  },
+  [FORMATS.GEMINI]: (canonical) => toGeminiUsageMetadata(buildUsageFromCanonical(canonical)),
+  default: (canonical, raw) => copyDefined(buildUsageFromCanonical(canonical), raw, ["credits", "credit_unit", "estimated"]),
+};
+
+export function fromCanonicalUsage(canonical, format, raw = null) {
+  if (!canonical || typeof canonical !== "object") return null;
+  const formatter = CLIENT_FORMATTERS[resolveUsageFormat(format)] || CLIENT_FORMATTERS.default;
+  return formatter(canonical, raw);
 }

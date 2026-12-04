@@ -44,8 +44,7 @@ function parseEvents(text) {
     .filter(Boolean);
 }
 
-// Client copy of response.completed usage carries the context buffer (stream.js).
-const BUF = 2000;
+const BUF = 0;
 const sse = (data) => [`data: ${JSON.stringify(data)}`, ""];
 const claudeSse = (data) => [`event: ${data.type}`, `data: ${JSON.stringify(data)}`, ""];
 

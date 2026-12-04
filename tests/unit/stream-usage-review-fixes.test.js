@@ -247,7 +247,7 @@ describe("passthrough stream", () => {
 });
 
 describe("/v1/responses streaming usage", () => {
-  it("adds the context buffer to the client copy only", async () => {
+  it("reports real upstream usage on response.completed without adding a buffer", async () => {
     fetchMock.mockImplementation(() => new Response(sseOf([
       { ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Hello" }, finish_reason: null }] },
       { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
@@ -260,7 +260,7 @@ describe("/v1/responses streaming usage", () => {
     });
     const completed = text.split("\n\n").find((b) => b.startsWith("event: response.completed"));
     const data = JSON.parse(completed.split("\ndata: ")[1]);
-    expect(data.response.usage).toMatchObject({ input_tokens: 11 + 2000, output_tokens: 7 });
+    expect(data.response.usage).toMatchObject({ input_tokens: 11, output_tokens: 7 });
     expect(saveRequestUsage.mock.calls.at(-1)[0].tokens).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
   });
 });

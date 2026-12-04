@@ -7,7 +7,6 @@ import { FORMATS } from "../../open-sse/translator/formats.js";
 import { createPassthroughStreamWithLogger, createSSETransformStreamWithLogger } from "../../open-sse/utils/stream.js";
 import { jsonResponseToSSE } from "../../open-sse/handlers/chatCore/jsonToSSE.js";
 
-const BUF = 2000;
 const USAGE = { prompt_tokens: 1234, completion_tokens: 567, total_tokens: 1801 };
 const base = { id: "chatcmpl-1", object: "chat.completion.chunk", created: 1700000000, model: "m" };
 const line = (obj) => `data: ${JSON.stringify(obj)}\n\n`;
@@ -76,7 +75,7 @@ describe("Claude client behind an OpenAI chat stream", () => {
     s.end();
     const events = claudeEvents(await s.readAll());
     const delta = events.find((e) => e.event === "message_delta");
-    expect(delta.data.usage).toEqual({ input_tokens: USAGE.prompt_tokens + BUF, output_tokens: USAGE.completion_tokens });
+    expect(delta.data.usage).toEqual({ input_tokens: USAGE.prompt_tokens, output_tokens: USAGE.completion_tokens });
     expect(events.at(-1).event).toBe("message_stop");
     expect(events.filter((e) => e.event === "message_stop")).toHaveLength(1);
   });
@@ -119,7 +118,7 @@ describe("OpenAI client, passthrough stream", () => {
       .map((l) => JSON.parse(l.slice(6)));
     expect(chunks.filter((c) => c.usage && !c.choices.length)).toHaveLength(0);
     const finish = chunks.find((c) => c.choices[0]?.finish_reason);
-    expect(finish.usage).toMatchObject({ prompt_tokens: USAGE.prompt_tokens + BUF, completion_tokens: USAGE.completion_tokens });
+    expect(finish.usage).toMatchObject({ prompt_tokens: USAGE.prompt_tokens, completion_tokens: USAGE.completion_tokens });
   });
 });
 
