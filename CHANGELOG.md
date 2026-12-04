@@ -1,4 +1,13 @@
 
+# v102.8.0 (2026-12-04)
+
+## Features
+- **management**: Add an http usage source for hub accounts (#196)
+
+## Fixes
+- **management**: Skip usage reads for disabled hub accounts (#197)
+- **usage**: Report cache-aware usage to clients in each format's convention (#198)
+
 # v102.7.0 (2026-12-03)
 
 ## Features
