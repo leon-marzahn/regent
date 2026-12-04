@@ -3,7 +3,7 @@
  */
 
 import { FORMATS } from "../translator/formats.js";
-import { openaiCacheWriteTokens, reportedUsageCost } from "../translator/concerns/usage.js";
+import { fromCanonicalUsage, openaiCacheWriteTokens, reportedUsageCost, resolveUsageFormat } from "../translator/concerns/usage.js";
 
 // Legacy per-chunk usage console line; off by default (superseded by "📊 done")
 const DEBUG_USAGE = process.env.LOG_USAGE_VERBOSE === "1";
@@ -18,47 +18,8 @@ export const COLORS = {
   cyan: "\x1b[36m"
 };
 
-// Context-window safety margin added to the prompt count we REPORT TO CLIENTS.
-// Agent CLIs (Claude Code, Codex, ...) decide when to compact from the usage we
-// return; a small over-report makes them compact before the upstream rejects
-// the context. It is client-facing only: recorded/billed usage (saveUsageStats)
-// is always the upstream's real (or plainly estimated) count, never buffered.
-const BUFFER_TOKENS = 2000;
-
-// Get HH:MM:SS timestamp
 function getTimeString() {
   return new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
-/**
- * Add buffer tokens to usage to prevent context errors
- * @param {object} usage - Usage object (any format)
- * @returns {object} Usage with buffer added
- */
-export function addBufferToUsage(usage) {
-  if (!usage || typeof usage !== "object") return usage;
-
-  const result = { ...usage };
-
-  // Claude format
-  if (result.input_tokens !== undefined) {
-    result.input_tokens += BUFFER_TOKENS;
-  }
-
-  // OpenAI format
-  if (result.prompt_tokens !== undefined) {
-    result.prompt_tokens += BUFFER_TOKENS;
-  }
-
-  // Calculate or update total_tokens
-  if (result.total_tokens !== undefined) {
-    result.total_tokens += BUFFER_TOKENS;
-  } else if (result.prompt_tokens !== undefined && result.completion_tokens !== undefined) {
-    // Calculate total_tokens if not exists
-    result.total_tokens = result.prompt_tokens + result.completion_tokens;
-  }
-
-  return result;
 }
 
 export function filterUsageForFormat(usage, targetFormat) {
@@ -122,7 +83,21 @@ export function filterUsageForFormat(usage, targetFormat) {
   return pickFields(fields);
 }
 
-// filterUsageForFormat when it would drop a field, else the same object.
+export function formatClientUsage(usage, targetFormat) {
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return usage;
+  if (
+    resolveUsageFormat(targetFormat) === FORMATS.GEMINI &&
+    (usage.promptTokenCount !== undefined ||
+      usage.candidatesTokenCount !== undefined ||
+      usage.totalTokenCount !== undefined)
+  ) {
+    return filterUsageForFormat(usage, targetFormat);
+  }
+  const canonical = canonicalizeUsage(usage);
+  if (!canonical) return filterUsageForFormat(usage, targetFormat);
+  return fromCanonicalUsage(canonical, targetFormat, usage);
+}
+
 function filteredOrSame(usage, format) {
   if (!usage || typeof usage !== "object") return usage;
   const filtered = filterUsageForFormat(usage, format);
@@ -224,11 +199,11 @@ export function canonicalizeUsage(usage) {
 
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   const completion = num(usage.completion_tokens ?? usage.output_tokens);
-  const reasoning = num(usage.reasoning_tokens);
-  // Fall back to the nested prompt_tokens_details.cache_creation_tokens shape
-  // (buildUsage()'s OpenAI-forwarding format) when the top-level field is
-  // absent, so callers that pass a buildUsage() object through don't silently
-  // drop cache_creation. OpenRouter names the nested field cache_write_tokens.
+  const reasoning = num(
+    usage.reasoning_tokens ??
+      usage.completion_tokens_details?.reasoning_tokens ??
+      usage.output_tokens_details?.reasoning_tokens,
+  );
   const cacheCreation = num(usage.cache_creation_input_tokens ?? openaiCacheWriteTokens(usage.prompt_tokens_details));
 
   let prompt = num(usage.prompt_tokens ?? usage.input_tokens);
@@ -251,7 +226,11 @@ export function canonicalizeUsage(usage) {
     // Mirror the cacheCreation fallback above: buildUsage() only ever emits the
     // nested prompt_tokens_details.cached_tokens shape, so without this the
     // cache-read count is silently dropped on every buildUsage()-derived usage.
-    cached = num(usage.cached_tokens ?? usage.prompt_tokens_details?.cached_tokens);
+    cached = num(
+      usage.cached_tokens ??
+        usage.prompt_tokens_details?.cached_tokens ??
+        usage.input_tokens_details?.cached_tokens,
+    );
   }
 
   const result = {

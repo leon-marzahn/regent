@@ -1,8 +1,9 @@
 import { FORMATS } from "../../translator/formats.js";
 import { needsTranslation } from "../../translator/index.js";
 import { openAICompletionToClaudeMessage } from "../../translator/concerns/claudeMessage.js";
+import { toOpenAIUsage } from "../../translator/concerns/usage.js";
 import { ollamaBodyToOpenAI } from "../../translator/response/ollama-to-openai.js";
-import { addBufferToUsage, filterUsageForFormat } from "../../utils/usageTracking.js";
+import { formatClientUsage } from "../../utils/usageTracking.js";
 import { createErrorResult } from "../../utils/error.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 import { HTTP_STATUS } from "../../config/runtimeConfig.js";
@@ -84,11 +85,7 @@ function openAICompletionToResponses(responseBody, customToolNames = null) {
     background: false,
     error: null,
     output,
-    usage: {
-      input_tokens: usage.prompt_tokens || usage.input_tokens || 0,
-      output_tokens: usage.completion_tokens || usage.output_tokens || 0,
-      total_tokens: usage.total_tokens || (usage.prompt_tokens || 0) + (usage.completion_tokens || 0),
-    },
+    usage: formatClientUsage(usage, FORMATS.OPENAI_RESPONSES),
   };
 }
 
@@ -217,11 +214,10 @@ export function translateNonStreamingResponse(responseBody, targetFormat, source
     };
 
     if (responseBody.usage) {
-      result.usage = {
-        prompt_tokens: responseBody.usage.input_tokens || 0,
-        completion_tokens: responseBody.usage.output_tokens || 0,
-        total_tokens: (responseBody.usage.input_tokens || 0) + (responseBody.usage.output_tokens || 0)
-      };
+      result.usage = toOpenAIUsage(responseBody.usage, "claude");
+    }
+    if (sourceFormat === FORMATS.OPENAI_RESPONSES) {
+      return openAICompletionToResponses(result, customToolNames);
     }
     return result;
   }
@@ -322,11 +318,9 @@ export async function handleNonStreamingResponse({ traceAttempt, providerRespons
     }
   }
 
-  // The upstream's real usage in the client's format, before the context buffer:
-  // a streaming replay sends it on the usage-only trailer (jsonToSSE).
-  const clientUsage = translatedResponse?.usage ? filterUsageForFormat(translatedResponse.usage, sourceFormat) : null;
-  if (translatedResponse?.usage) {
-    translatedResponse.usage = filterUsageForFormat(addBufferToUsage(translatedResponse.usage), sourceFormat);
+  const clientUsage = translatedResponse?.usage ? formatClientUsage(translatedResponse.usage, sourceFormat) : null;
+  if (clientUsage) {
+    translatedResponse.usage = clientUsage;
   }
 
   // Strip answered reasoning_content (kept when it is the only output, and for

@@ -3,7 +3,7 @@ import { FORMATS } from "../translator/formats.js";
 import { PROVIDERS } from "../config/providers.js";
 import { liftReasoningAliases } from "../translator/concerns/reasoning.js";
 import { trackPendingRequest, appendRequestLog } from "@/lib/usageDb.js";
-import { extractUsage, mergeUsage, hasValidUsage, estimateUsage, logUsage, addBufferToUsage, filterUsageForFormat, stripClientUsage, COLORS } from "./usageTracking.js";
+import { extractUsage, mergeUsage, hasValidUsage, estimateUsage, logUsage, formatClientUsage, stripClientUsage, COLORS } from "./usageTracking.js";
 import { parseSSELine, hasValuableContent, fixInvalidId, formatSSE, ensureStreamToolCallIds } from "./streamHelpers.js";
 import { restoreToolNames } from "./opencodeFingerprint.js";
 import { getOpenAIResponsesEventName, isOpenAIResponsesTerminalEvent, formatIncompleteOpenAIResponsesStreamFailure } from "./responsesStreamHelpers.js";
@@ -31,24 +31,12 @@ const STREAM_MODE = {
 // forever when the upstream stalls with no usage trailer and no [DONE].
 const PENDING_COMPLETION_FLUSH_MS = 3000;
 
-// The Chat→Responses translator puts the upstream's real usage on
-// response.completed. Like every other client format, the copy sent to the
-// client gets the context-window buffer (see BUFFER_TOKENS); recorded usage is
-// taken from the upstream chunks and stays real.
-function withClientUsageBuffer(item) {
-  if (item?.event !== "response.completed" || !item.data?.response?.usage) return item;
-  return { ...item, data: { ...item.data, response: { ...item.data.response, usage: addBufferToUsage(item.data.response.usage) } } };
-}
-
-// A translated item as the client may see it: the usage buffer, and no
-// upstream billing fields. Responses events wrap the payload in `data`.
 function toClientItem(item) {
-  const buffered = withClientUsageBuffer(item);
-  if (buffered && typeof buffered === "object" && buffered.event && buffered.data && typeof buffered.data === "object") {
-    const data = stripClientUsage(buffered.data);
-    return data === buffered.data ? buffered : { ...buffered, data };
+  if (item && typeof item === "object" && item.event && item.data && typeof item.data === "object") {
+    const data = stripClientUsage(item.data);
+    return data === item.data ? item : { ...item, data };
   }
-  return stripClientUsage(buffered);
+  return stripClientUsage(item);
 }
 
 /**
@@ -198,19 +186,16 @@ export function createSSEStream(options = {}) {
     finalizeStream();
   };
 
-  // Translate mode: the client's finish chunk carries the real usage plus the
-  // context buffer, or an estimate when the upstream sent none.
   const applyFinishUsage = (item) => {
     const isFinishChunk = item.type === "message_delta" || item.choices?.[0]?.finish_reason;
     if (!state.finishReason || !isFinishChunk) return;
     if (!hasValidUsage(item.usage) && !hasValidUsage(state.usage) && totalContentLength > 0) {
       const estimated = estimateUsage(body, totalContentLength, sourceFormat);
-      item.usage = filterUsageForFormat(addBufferToUsage(estimated), sourceFormat); // client copy gets the context buffer
+      item.usage = formatClientUsage(estimated, sourceFormat);
       state.usage = estimated;
       usageEstimated = true;
     } else if (state.usage) {
-      // Add buffer and filter usage for client (but keep original in state.usage for logging)
-      item.usage = filterUsageForFormat(addBufferToUsage(state.usage), sourceFormat);
+      item.usage = formatClientUsage(state.usage, sourceFormat);
     }
   };
 
@@ -241,7 +226,7 @@ export function createSSEStream(options = {}) {
     let output = "";
     if (clientWantsUsageTrailer && hasValidUsage(state.usage) && !usageEstimated) {
       const base = openAIChunkBase || { object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model };
-      output += formatSSE({ ...base, choices: [], usage: filterUsageForFormat(state.usage, FORMATS.OPENAI) }, FORMATS.OPENAI);
+      output += formatSSE({ ...base, choices: [], usage: formatClientUsage(state.usage, FORMATS.OPENAI) }, FORMATS.OPENAI);
     }
     output += SSE_DONE;
     reqLogger?.appendConvertedChunk?.(output);
@@ -260,7 +245,7 @@ export function createSSEStream(options = {}) {
       usageEstimated = true;
     }
     for (const parsed of held) {
-      parsed.usage = filterUsageForFormat(addBufferToUsage(usage), FORMATS.OPENAI);
+      parsed.usage = formatClientUsage(usage, FORMATS.OPENAI);
       const output = `data: ${JSON.stringify(parsed)}\n\n`;
       reqLogger?.appendConvertedChunk?.(output);
       controller.enqueue(sharedEncoder.encode(output));
@@ -446,14 +431,13 @@ export function createSSEStream(options = {}) {
                 continue;
               } else if (isFinishChunk && !hasValidUsage(parsed.usage)) {
                 const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
-                parsed.usage = filterUsageForFormat(addBufferToUsage(estimated), FORMATS.OPENAI);
+                parsed.usage = formatClientUsage(estimated, FORMATS.OPENAI);
                 output = `data: ${JSON.stringify(parsed)}\n`;
                 usage = estimated;
                 usageEstimated = true;
                 injectedUsage = true;
               } else if (isFinishChunk && usage) {
-                const buffered = addBufferToUsage(usage);
-                parsed.usage = filterUsageForFormat(buffered, FORMATS.OPENAI);
+                parsed.usage = formatClientUsage(usage, FORMATS.OPENAI);
                 output = `data: ${JSON.stringify(parsed)}\n`;
                 injectedUsage = true;
               } else if (idFixed || fieldsInjected || toolCallIdFixed || toolNameRestored) {
