@@ -22,6 +22,7 @@ const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 40
 const hubError = (message) =>
   Response.json({ status_code: 502, body: JSON.stringify({ error: message }) });
 const hubOk = (body) => Response.json({ status_code: 200, body: JSON.stringify(body) });
+const isDisabled = (connection) => connection.isActive === false;
 
 async function listHubConnections() {
   const groups = await Promise.all(
@@ -50,7 +51,7 @@ function giveUpAfter(promise, ms) {
 }
 
 async function readAccountWindows(provider, connection) {
-  if (connection.isActive === false) return [];
+  if (isDisabled(connection)) return [];
   try {
     const result = await giveUpAfter(readConnectionUsage(connection.id), ACCOUNT_USAGE_TIMEOUT_MS);
     if (!result || !result.ok) return [];
@@ -67,7 +68,7 @@ async function listAuthFiles() {
     auth_index: connection.id,
     provider: "claude",
     email: accountLabel(provider, connection),
-    disabled: connection.isActive === false,
+    disabled: isDisabled(connection),
   }));
   return Response.json({ files });
 }
@@ -105,6 +106,7 @@ export async function POST(request, { params }) {
 
   const conn = await getProviderConnectionById(id);
   if (!Object.hasOwn(HUB_PROVIDERS, conn?.provider ?? "")) return hubError("Unknown account");
+  if (isDisabled(conn)) return hubError("Account disabled");
 
   const { ok, status, usage } = await readConnectionUsage(id);
   const out = buildHubUsageBody(conn.provider, usage);

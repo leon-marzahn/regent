@@ -134,6 +134,19 @@ describe("v0 management hub", () => {
     },
   );
 
+  it.each(["kiro", "claude", "antigravity"])(
+    "refuses disabled %s accounts without reading usage",
+    async (provider) => {
+      getProviderConnectionById.mockResolvedValue({ id: "d1", provider, isActive: false });
+      const out = await (
+        await POST(...req("POST", "api-call", { body: { auth_index: "d1" } }))
+      ).json();
+      expect(out.status_code).toBe(502);
+      expect(JSON.parse(out.body)).toEqual({ error: "Account disabled" });
+      expect(usageGET).not.toHaveBeenCalled();
+    },
+  );
+
   it("answers api-call locally with a JSON-string body", async () => {
     getProviderConnectionById.mockResolvedValue({ id: "k1", provider: "kiro" });
     usageGET.mockResolvedValue(
