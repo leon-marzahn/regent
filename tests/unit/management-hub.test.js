@@ -24,9 +24,17 @@ describe("v0 management hub", () => {
 
   it("rejects a missing or wrong key", async () => {
     expect((await GET(...req("GET", "auth-files", { key: null }))).status).toBe(401);
+    expect((await GET(...req("GET", "usage", { key: null }))).status).toBe(401);
+    expect((await GET(...req("GET", "usage", { key: "nope" }))).status).toBe(401);
     expect((await POST(...req("POST", "api-call", { key: "nope", body: {} }))).status).toBe(401);
     delete process.env.REGENT_MANAGEMENT_KEY;
     expect((await GET(...req("GET", "auth-files"))).status).toBe(401);
+    expect((await GET(...req("GET", "usage"))).status).toBe(401);
+  });
+
+  it("returns 404 for unknown endpoints", async () => {
+    expect((await GET(...req("GET", "unknown"))).status).toBe(404);
+    expect((await POST(...req("POST", "unknown", { body: {} }))).status).toBe(404);
   });
 
   it("lists Kiro, Claude Code, and Antigravity accounts as claude auth files, prefixed by provider", async () => {
@@ -267,5 +275,361 @@ describe("v0 management hub", () => {
     const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "ag1" } }))).json();
     expect(out.status_code).toBe(502);
     expect(JSON.parse(out.body).error).toContain("access forbidden");
+  });
+
+  it("returns T3 http quota source accounts for Kiro, Claude, and Antigravity without leaking secrets", async () => {
+    getProviderConnections.mockImplementation(async ({ provider }) =>
+      provider === "kiro"
+        ? [
+            {
+              id: "k1",
+              name: "a@b.c (google)",
+              email: "a@b.c",
+              isActive: true,
+              accessToken: "secret-kiro-token",
+              apiKey: "secret-kiro-key",
+            },
+          ]
+        : provider === "claude"
+          ? [
+              {
+                id: "c1",
+                email: "max@example.com",
+                authType: "oauth",
+                isActive: true,
+                refreshToken: "secret-claude-refresh",
+              },
+            ]
+          : provider === "antigravity"
+            ? [
+                {
+                  id: "ag1",
+                  email: "dev@gmail.com",
+                  authType: "oauth",
+                  isActive: true,
+                  accessToken: "secret-ag-token",
+                },
+              ]
+            : [],
+    );
+
+    usageGET.mockImplementation(async (_req, { params }) => {
+      const { connectionId } = await params;
+      if (connectionId === "k1") {
+        return Response.json({
+          quotas: {
+            credit_freetrial: { used: 1, total: 50, resetAt: null },
+            credit: { used: 42, total: 100, resetAt: "2026-12-01T00:00:00.000Z" },
+          },
+        });
+      }
+      if (connectionId === "c1") {
+        return Response.json({
+          quotas: {
+            "session (5h)": { used: 12, total: 100, resetAt: "2026-11-20T08:00:00.000Z" },
+            "weekly (7d)": { used: 40, total: 100, resetAt: "2026-11-25T00:00:00.000Z" },
+            "weekly sonnet (7d)": { used: 55, total: 100, resetAt: null },
+          },
+        });
+      }
+      if (connectionId === "ag1") {
+        return Response.json({
+          quotas: {
+            gemini_session: { used: 100, total: 1000, resetAt: "2026-12-03T18:00:00.000Z", remainingPercentage: 90 },
+            gemini_weekly: { used: 250, total: 1000, resetAt: "2026-12-10T00:00:00.000Z", remainingPercentage: 75 },
+            claude_gpt_weekly: { used: 807, total: 1000, resetAt: "2026-12-08T12:00:00.000Z", remainingPercentage: 19.3 },
+          },
+        });
+      }
+      return Response.json({ error: "not found" }, { status: 404 });
+    });
+
+    const res = await GET(...req("GET", "usage"));
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("secret-");
+    expect(JSON.parse(text)).toEqual({
+      version: 1,
+      accounts: [
+        {
+          id: "k1",
+          label: "Kiro · a@b.c (google)",
+          windows: [
+            {
+              id: "monthly",
+              kind: "monthly",
+              label: "Monthly",
+              usedPercent: 42,
+              resetsAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        },
+        {
+          id: "c1",
+          label: "Claude · max@example.com",
+          windows: [
+            {
+              id: "session",
+              kind: "session",
+              label: "Session (5h)",
+              usedPercent: 12,
+              resetsAt: "2026-11-20T08:00:00.000Z",
+            },
+            {
+              id: "weekly",
+              kind: "weekly",
+              label: "Weekly (7d)",
+              usedPercent: 40,
+              resetsAt: "2026-11-25T00:00:00.000Z",
+            },
+            {
+              id: "weekly-sonnet",
+              kind: "weekly",
+              label: "Sonnet (Weekly)",
+              usedPercent: 55,
+            },
+          ],
+        },
+        {
+          id: "ag1",
+          label: "Antigravity · dev@gmail.com",
+          windows: [
+            {
+              id: "gemini-session",
+              kind: "session",
+              label: "Gemini (5h)",
+              usedPercent: 10,
+              resetsAt: "2026-12-03T18:00:00.000Z",
+            },
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Gemini (Weekly)",
+              usedPercent: 25,
+              resetsAt: "2026-12-10T00:00:00.000Z",
+            },
+            {
+              id: "claude-gpt-weekly",
+              kind: "weekly",
+              label: "Claude & GPT (Weekly)",
+              usedPercent: 80.7,
+              resetsAt: "2026-12-08T12:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("reports disabled and failing accounts with empty windows without breaking healthy ones", async () => {
+    getProviderConnections.mockImplementation(async ({ provider }) =>
+      provider === "kiro"
+        ? [
+            { id: "k-disabled", email: "off@example.com", isActive: false },
+            { id: "k-fail", email: "err@example.com", isActive: true },
+          ]
+        : provider === "claude"
+          ? [{ id: "c-throw", email: "boom@example.com", isActive: true }]
+          : provider === "antigravity"
+            ? [{ id: "ag-ok", email: "ok@gmail.com", isActive: true }]
+            : [],
+    );
+
+    usageGET.mockImplementation(async (_req, { params }) => {
+      const { connectionId } = await params;
+      if (connectionId === "k-fail") {
+        return Response.json(
+          { error: "Upstream token Bearer secret-xyz rejected" },
+          { status: 502 },
+        );
+      }
+      if (connectionId === "c-throw") {
+        throw new Error("socket hang up secret-abc");
+      }
+      if (connectionId === "ag-ok") {
+        return Response.json({
+          quotas: {
+            gemini_weekly: { used: 1200, total: 1000, resetAt: "not-a-date" },
+          },
+        });
+      }
+      throw new Error(`unexpected usage call for ${connectionId}`);
+    });
+
+    const res = await GET(...req("GET", "usage"));
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("secret-");
+    expect(JSON.parse(text)).toEqual({
+      version: 1,
+      accounts: [
+        { id: "k-disabled", label: "Kiro · off@example.com", windows: [] },
+        { id: "k-fail", label: "Kiro · err@example.com", windows: [] },
+        { id: "c-throw", label: "Claude · boom@example.com", windows: [] },
+        {
+          id: "ag-ok",
+          label: "Antigravity · ok@gmail.com",
+          windows: [
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Gemini (Weekly)",
+              usedPercent: 100,
+            },
+          ],
+        },
+      ],
+    });
+    expect(usageGET).toHaveBeenCalledTimes(3);
+  });
+
+  it("times out a hanging account read well under T3's 10s deadline without breaking healthy accounts", async () => {
+    vi.useFakeTimers();
+    try {
+      getProviderConnections.mockImplementation(async ({ provider }) =>
+        provider === "kiro"
+          ? [{ id: "k-hang", email: "slow@example.com", isActive: true }]
+          : provider === "claude"
+            ? [{ id: "c-fast", email: "fast@example.com", isActive: true }]
+            : [],
+      );
+
+      usageGET.mockImplementation(async (_req, { params }) => {
+        const { connectionId } = await params;
+        if (connectionId === "k-hang") {
+          return new Promise(() => {});
+        }
+        return Response.json({
+          quotas: {
+            "session (5h)": { used: 25, total: 100, resetAt: "2026-12-04T06:00:00.000Z" },
+          },
+        });
+      });
+
+      let settled = false;
+      const pending = GET(...req("GET", "usage")).then((res) => {
+        settled = true;
+        return res;
+      });
+
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(settled).toBe(true);
+
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        version: 1,
+        accounts: [
+          { id: "k-hang", label: "Kiro · slow@example.com", windows: [] },
+          {
+            id: "c-fast",
+            label: "Claude · fast@example.com",
+            windows: [
+              {
+                id: "session",
+                kind: "session",
+                label: "Session (5h)",
+                usedPercent: 25,
+                resetsAt: "2026-12-04T06:00:00.000Z",
+              },
+            ],
+          },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps Claude scoped window ids unique when model names differ only by case or punctuation", async () => {
+    getProviderConnections.mockImplementation(async ({ provider }) =>
+      provider === "claude"
+        ? [{ id: "c1", email: "max@example.com", isActive: true }]
+        : [],
+    );
+    usageGET.mockResolvedValue(
+      Response.json({
+        quotas: {
+          "weekly claude-4 (7d)": { used: 10, total: 100, resetAt: null },
+          "weekly claude.4 (7d)": { used: 20, total: 100, resetAt: null },
+          "weekly Claude-4 (7d)": { used: 30, total: 100, resetAt: null },
+        },
+      }),
+    );
+
+    const res = await GET(...req("GET", "usage"));
+    const body = await res.json();
+    const ids = body.accounts[0].windows.map((w) => w.id);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("reports the same rounded Kiro percent in api-call and http usage", async () => {
+    getProviderConnections.mockImplementation(async ({ provider }) =>
+      provider === "kiro" ? [{ id: "k1", email: "a@b.c", isActive: true }] : [],
+    );
+    getProviderConnectionById.mockResolvedValue({ id: "k1", provider: "kiro" });
+    usageGET.mockImplementation(async () =>
+      Response.json({
+        quotas: {
+          credit: { used: 1, total: 3, resetAt: "2026-12-01T00:00:00.000Z" },
+        },
+      }),
+    );
+
+    const httpBody = await (await GET(...req("GET", "usage"))).json();
+    const hubOut = await (await POST(...req("POST", "api-call", { body: { auth_index: "k1" } }))).json();
+    const hubBody = JSON.parse(hubOut.body);
+
+    expect(httpBody.accounts[0].windows[0].usedPercent).toBe(33.3);
+    expect(hubBody.seven_day.utilization).toBe(33.3);
+  });
+
+  it("clamps out-of-range Claude used values and drops non-finite windows in both endpoints", async () => {
+    getProviderConnections.mockImplementation(async ({ provider }) =>
+      provider === "claude" ? [{ id: "c1", email: "max@example.com", isActive: true }] : [],
+    );
+    getProviderConnectionById.mockResolvedValue({ id: "c1", provider: "claude" });
+    usageGET.mockImplementation(async () =>
+      Response.json({
+        quotas: {
+          "session (5h)": { used: 140, total: 100, resetAt: "2026-12-04T06:00:00.000Z" },
+          "weekly (7d)": { used: Number.NaN, total: 100, resetAt: null },
+          "weekly sonnet (7d)": { used: -5, total: 100, resetAt: null },
+        },
+      }),
+    );
+
+    const httpBody = await (await GET(...req("GET", "usage"))).json();
+    const hubOut = await (await POST(...req("POST", "api-call", { body: { auth_index: "c1" } }))).json();
+    const hubBody = JSON.parse(hubOut.body);
+
+    expect(httpBody.accounts[0].windows).toEqual([
+      {
+        id: "session",
+        kind: "session",
+        label: "Session (5h)",
+        usedPercent: 100,
+        resetsAt: "2026-12-04T06:00:00.000Z",
+      },
+      {
+        id: "weekly-sonnet",
+        kind: "weekly",
+        label: "Sonnet (Weekly)",
+        usedPercent: 0,
+      },
+    ]);
+    expect(hubBody).toEqual({
+      five_hour: { utilization: 100, resets_at: "2026-12-04T06:00:00.000Z" },
+      seven_day: null,
+      extra_usage: null,
+      limits: [
+        {
+          kind: "weekly_scoped",
+          percent: 0,
+          resets_at: null,
+          scope: { model: { display_name: "Sonnet" } },
+        },
+      ],
+    });
   });
 });
