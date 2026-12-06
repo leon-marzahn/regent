@@ -140,13 +140,21 @@ describe("OpenAI client behind a Responses-API stream", () => {
       const text = await s.readAll();
       expect(text.split("data: [DONE]").length - 1).toBe(1);
       expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
-      const trailers = text
+      const chunks = text
         .split("\n")
         .filter((l) => l.startsWith("data: {"))
-        .map((l) => JSON.parse(l.slice(6)))
-        .filter((c) => c.usage && !c.choices?.length);
+        .map((l) => JSON.parse(l.slice(6)));
+      const finish = chunks.find((c) => c.choices?.[0]?.finish_reason);
+      const trailers = chunks.filter((c) => c.usage && !c.choices?.length);
+      const withUsage = chunks.filter((c) => c.usage);
+      expect(withUsage).toHaveLength(1);
       expect(trailers).toHaveLength(includeUsage ? 1 : 0);
-      if (includeUsage) expect(trailers[0].usage).toMatchObject({ prompt_tokens: 1234, completion_tokens: 567 });
+      if (includeUsage) {
+        expect(finish.usage).toBeUndefined();
+        expect(trailers[0].usage).toMatchObject({ prompt_tokens: 1234, completion_tokens: 567 });
+      } else {
+        expect(finish.usage).toMatchObject({ prompt_tokens: 1234, completion_tokens: 567 });
+      }
     });
   }
 });
@@ -161,8 +169,20 @@ describe("JSON answer replayed as an OpenAI stream", () => {
       .filter((c) => !c.choices.length);
 
   it("adds the usage-only trailer with the real usage only when asked", () => {
-    expect(trailers(jsonResponseToSSE(json, FORMATS.OPENAI))).toHaveLength(0);
+    const parse = (text) =>
+      text
+        .split("\n")
+        .filter((l) => l.startsWith("data: {"))
+        .map((l) => JSON.parse(l.slice(6)));
+    const withoutFlag = parse(jsonResponseToSSE(json, FORMATS.OPENAI));
+    expect(withoutFlag.filter((c) => !c.choices.length)).toHaveLength(0);
+    expect(withoutFlag.filter((c) => c.usage)).toHaveLength(1);
+    expect(withoutFlag.find((c) => c.choices[0]?.finish_reason).usage).toEqual(json.usage);
+
     const text = jsonResponseToSSE(json, FORMATS.OPENAI, { includeUsage: true, realUsage: USAGE });
+    const withFlag = parse(text);
+    expect(withFlag.filter((c) => c.usage)).toHaveLength(1);
+    expect(withFlag.find((c) => c.choices[0]?.finish_reason).usage).toBeUndefined();
     expect(trailers(text)).toEqual([expect.objectContaining({ usage: USAGE })]);
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
   });

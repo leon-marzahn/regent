@@ -29,9 +29,19 @@ export function requestStreamUsage(upstreamBody, provider, upstreamFormat, strea
   return true;
 }
 
-/** Whether the client itself asked for the usage-only trailer chunk. */
 export function clientRequestedStreamUsage(clientBody) {
   return clientBody?.stream_options?.include_usage === true;
+}
+
+export function placeOpenAIStreamUsage(events, { base, usage, trailerUsage = usage, includeUsage = false } = {}) {
+  const resolved = includeUsage ? (trailerUsage || usage) : usage;
+  if (!resolved) return events;
+  if (includeUsage) {
+    events.push({ ...base, choices: [], usage: resolved });
+  } else if (events.length) {
+    events[events.length - 1].usage = resolved;
+  }
+  return events;
 }
 
 // Upstreams (provider + base URL, so each custom node is its own entry) that

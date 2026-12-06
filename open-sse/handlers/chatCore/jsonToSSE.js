@@ -4,6 +4,7 @@
 // translated to the client's format and its usage recorded by the
 // non-streaming handler; SDKs iterating SSE still need events, not JSON.
 import { FORMATS } from "../../translator/formats.js";
+import { placeOpenAIStreamUsage } from "../../translator/concerns/streamUsage.js";
 import { formatSSE } from "../../utils/streamHelpers.js";
 import { SSE_HEADERS_CORS } from "../../utils/sseConstants.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
@@ -30,10 +31,7 @@ function openAIChatEvents(json, { includeUsage = false, realUsage = null } = {})
     }
     events.push({ ...base, choices: [{ index, delta: {}, finish_reason: choice.finish_reason || "stop" }] });
   }
-  if (json.usage && events.length) events[events.length - 1].usage = json.usage;
-  // stream_options.include_usage: the usage-only trailer carries the real count.
-  const trailerUsage = realUsage || json.usage;
-  if (includeUsage && trailerUsage) events.push({ ...base, choices: [], usage: trailerUsage });
+  placeOpenAIStreamUsage(events, { base, usage: json.usage, trailerUsage: realUsage, includeUsage });
   return events.map((e) => formatSSE(e, FORMATS.OPENAI)).join("") + "data: [DONE]\n\n";
 }
 

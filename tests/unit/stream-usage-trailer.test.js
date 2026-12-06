@@ -81,11 +81,68 @@ describe("OpenAI client, OpenAI-format upstream (passthrough)", () => {
     expect(finish.usage).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
   });
 
-  it("forwards the trailer when the client asked for it", async () => {
+  it("forwards the trailer once and omits usage from the finish chunk when the client asked for it", async () => {
     const { events } = await run({ body: { stream_options: { include_usage: true } } });
-    const trailer = events.find((e) => Array.isArray(e.choices) && e.choices.length === 0);
-    expect(trailer.usage).toEqual(USAGE);
+    const withUsage = events.filter((e) => e.usage);
+    expect(withUsage).toHaveLength(1);
+    expect(withUsage[0].choices).toEqual([]);
+    expect(withUsage[0].usage).toEqual(USAGE);
+    const finish = events.find((e) => e.choices?.[0]?.finish_reason);
+    expect(finish.usage).toBeUndefined();
     expect(recorded()).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
+  });
+
+  it("moves finish-chunk usage onto a trailing empty-choices chunk when the client asked for include_usage", async () => {
+    fetchMock.mockImplementation(() => {
+      const chunks = [
+        { ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Hello there" }, finish_reason: null }] },
+        { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: USAGE },
+      ];
+      const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+      return new Response(text, { headers: { "content-type": "text/event-stream" } });
+    });
+    const { events } = await run({ body: { stream_options: { include_usage: true } } });
+    const withUsage = events.filter((e) => e.usage);
+    expect(withUsage).toHaveLength(1);
+    expect(withUsage[0].choices).toEqual([]);
+    expect(withUsage[0].usage).toEqual(USAGE);
+    const finish = events.find((e) => e.choices?.[0]?.finish_reason);
+    expect(finish.usage).toBeUndefined();
+    expect(recorded()).toMatchObject({ prompt_tokens: 11, completion_tokens: 7 });
+  });
+
+  it("emits estimated usage only on the trailer when include_usage is set and the upstream omits usage", async () => {
+    fetchMock.mockImplementation(() => {
+      const chunks = [
+        { ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Hello there" }, finish_reason: null }] },
+        { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+      ];
+      const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+      return new Response(text, { headers: { "content-type": "text/event-stream" } });
+    });
+    const { events } = await run({ body: { stream_options: { include_usage: true } } });
+    const withUsage = events.filter((e) => e.usage);
+    expect(withUsage).toHaveLength(1);
+    expect(withUsage[0].choices).toEqual([]);
+    expect(withUsage[0].usage.prompt_tokens).toBeGreaterThan(0);
+    const finish = events.find((e) => e.choices?.[0]?.finish_reason);
+    expect(finish.usage).toBeUndefined();
+  });
+
+  it("does not emit a second trailer when an upstream empty-choices usage chunk lacks prompt_tokens", async () => {
+    fetchMock.mockImplementation(() => {
+      const chunks = [
+        { ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Hello there" }, finish_reason: null }] },
+        { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+        { ...base, choices: [], usage: { completion_tokens: 7 } },
+      ];
+      const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+      return new Response(text, { headers: { "content-type": "text/event-stream" } });
+    });
+    const { events } = await run({ body: { stream_options: { include_usage: true } } });
+    const withUsage = events.filter((e) => e.usage);
+    expect(withUsage).toHaveLength(1);
+    expect(withUsage[0].choices).toEqual([]);
   });
 
   it("never asks a non-streaming upstream for stream usage", async () => {
