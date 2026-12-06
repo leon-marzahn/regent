@@ -368,19 +368,19 @@ function expectShape({ res, text }, { format, wantSSE, includeUsage }) {
       .split("\n")
       .filter((l) => l.startsWith("data: {"))
       .map((l) => parseJson(l.slice(6)) || {});
-    // Usage is always folded into the finish chunk with the client buffer; the
-    // usage-only trailer (choices: []) is the upstream's real count, sent only to
-    // clients that asked for it with stream_options.include_usage.
     const finish = chunks.filter((c) => c.choices?.[0]?.finish_reason);
     const trailers = chunks.filter((c) => c.usage && !c.choices?.length);
+    const withUsage = chunks.filter((c) => c.usage);
     check(finish, "finish chunks").toHaveLength(1);
-    check(finish[0]?.usage?.completion_tokens, "finish-chunk completion tokens").toBe(USAGE.completion_tokens);
-    check(finish[0]?.usage?.prompt_tokens, "finish-chunk prompt tokens").toBe(USAGE.prompt_tokens + CLIENT_PROMPT_BUFFER);
+    check(withUsage, "chunks carrying usage").toHaveLength(1);
     if (includeUsage) {
+      check(finish[0]?.usage, "finish-chunk usage omitted when include_usage").toBeUndefined();
       check(trailers, "usage trailer (requested)").toHaveLength(1);
       check(trailers[0]?.usage?.completion_tokens, "trailer completion tokens").toBe(USAGE.completion_tokens);
       check(trailers[0]?.usage?.prompt_tokens, "trailer prompt tokens").toBe(USAGE.prompt_tokens);
     } else {
+      check(finish[0]?.usage?.completion_tokens, "finish-chunk completion tokens").toBe(USAGE.completion_tokens);
+      check(finish[0]?.usage?.prompt_tokens, "finish-chunk prompt tokens").toBe(USAGE.prompt_tokens + CLIENT_PROMPT_BUFFER);
       check(trailers, "usage trailer (not requested)").toHaveLength(0);
     }
   } else {

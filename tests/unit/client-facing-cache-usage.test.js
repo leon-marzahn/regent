@@ -285,7 +285,7 @@ describe("client-facing usage with cache (Claude upstream)", () => {
     );
   });
 
-  it("OpenAI chat streaming returns inclusive 1950 on finish chunk and include_usage trailer", async () => {
+  it("OpenAI chat streaming returns inclusive 1950 once on the include_usage trailer", async () => {
     const text = await callGateway({
       client: "openai",
       stream: true,
@@ -296,8 +296,9 @@ describe("client-facing usage with cache (Claude upstream)", () => {
     const chunks = parseOpenAISSE(text);
     const finish = chunks.find((c) => c.choices?.[0]?.finish_reason);
     const trailer = chunks.find((c) => Array.isArray(c.choices) && c.choices.length === 0 && c.usage);
-    expect(finish.usage).toEqual(EXPECTED_OPENAI);
+    expect(finish.usage).toBeUndefined();
     expect(trailer.usage).toEqual(EXPECTED_OPENAI);
+    expect(chunks.filter((c) => c.usage)).toHaveLength(1);
     expect(storedUsage()).toEqual(EXPECTED_CANONICAL);
   });
 
@@ -374,7 +375,7 @@ describe("client-facing usage with cache (OpenAI upstream)", () => {
     expect(storedUsage()).toEqual(EXPECTED_CANONICAL);
   });
 
-  it("OpenAI chat streaming returns inclusive 1950", async () => {
+  it("OpenAI chat streaming returns inclusive 1950 once on the include_usage trailer", async () => {
     const text = await callGateway({
       client: "openai",
       stream: true,
@@ -385,8 +386,9 @@ describe("client-facing usage with cache (OpenAI upstream)", () => {
     const chunks = parseOpenAISSE(text);
     const finish = chunks.find((c) => c.choices?.[0]?.finish_reason);
     const trailer = chunks.find((c) => Array.isArray(c.choices) && c.choices.length === 0 && c.usage);
-    expect(finish.usage).toEqual(EXPECTED_OPENAI);
+    expect(finish.usage).toBeUndefined();
     expect(trailer.usage).toEqual(EXPECTED_OPENAI);
+    expect(chunks.filter((c) => c.usage)).toHaveLength(1);
     expect(storedUsage()).toEqual(EXPECTED_CANONICAL);
   });
 

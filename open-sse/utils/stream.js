@@ -8,7 +8,7 @@ import { parseSSELine, hasValuableContent, fixInvalidId, formatSSE, ensureStream
 import { restoreToolNames } from "./opencodeFingerprint.js";
 import { getOpenAIResponsesEventName, isOpenAIResponsesTerminalEvent, formatIncompleteOpenAIResponsesStreamFailure } from "./responsesStreamHelpers.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
-import { clientRequestedStreamUsage } from "../translator/concerns/streamUsage.js";
+import { clientRequestedStreamUsage, placeOpenAIStreamUsage } from "../translator/concerns/streamUsage.js";
 
 import { SSE_DONE, SSE_HEADERS, SSE_HEADERS_NO_BUFFER } from "./sseConstants.js";
 
@@ -84,7 +84,8 @@ export function createSSEStream(options = {}) {
   // Finish chunks (one per choice index when n>1) held for the usage trailer.
   let heldFinish = null;
   let heldFinishTimer = null;
-  const awaitUsageTrailer = mode === STREAM_MODE.PASSTHROUGH && streamUsage?.awaitTrailer === true;
+  const isPassthrough = mode === STREAM_MODE.PASSTHROUGH;
+  const awaitUsageTrailer = isPassthrough && streamUsage?.awaitTrailer === true;
   const dropUsageTrailer = awaitUsageTrailer && streamUsage?.dropTrailer === true;
 
   // Tool-call ids already sent to the client, keyed by the tool-call index.
@@ -130,11 +131,10 @@ export function createSSEStream(options = {}) {
   const holdClaudeFinish = mode === STREAM_MODE.TRANSLATE && sourceFormat === FORMATS.CLAUDE && targetFormat === FORMATS.OPENAI;
   let heldTail = null;
   let heldTailTimer = null;
-  // Translate mode, OpenAI chat client: the stream must end with data: [DONE],
-  // preceded by the usage-only trailer when the client asked for it.
   const endsWithOpenAIDone = mode === STREAM_MODE.TRANSLATE && sourceFormat === FORMATS.OPENAI;
-  const clientWantsUsageTrailer = endsWithOpenAIDone && clientRequestedStreamUsage(body);
+  const clientWantsUsageTrailer = (isPassthrough || endsWithOpenAIDone) && !dropUsageTrailer && clientRequestedStreamUsage(body);
   let openAIChunkBase = null;
+  let usageTrailerSent = false;
   let openAIDoneSent = false;
 
   // Lane quirk: upstream streams thinking under the OpenRouter aliases
@@ -143,19 +143,26 @@ export function createSSEStream(options = {}) {
   // clients, the thinking accumulation below and usage accounting see the text.
   const liftAliases = mode === STREAM_MODE.PASSTHROUGH && !!PROVIDERS[provider]?.quirks?.reasoningAliasFields;
 
-  // Usage/logging tail, callable from transform() as well as flush(): a client that
-  // closes right after the terminal event cancels the reader, and flush() never runs.
+  const getUsage = () => (isPassthrough ? usage : state.usage);
+  const setUsage = (next) => {
+    if (isPassthrough) usage = next;
+    else state.usage = next;
+  };
+  const recordExtractedUsage = (extracted) => {
+    setUsage(usageEstimated ? extracted : mergeUsage(getUsage(), extracted));
+    usageEstimated = false;
+  };
+
   const finalizeStream = () => {
     if (completionFlushTimer) { clearTimeout(completionFlushTimer); completionFlushTimer = null; }
     if (finalized) return;
     finalized = true;
 
-    const isPassthrough = mode === STREAM_MODE.PASSTHROUGH;
-    let finalUsage = isPassthrough ? usage : state?.usage;
+    let finalUsage = getUsage();
 
     if (!hasValidUsage(finalUsage) && totalContentLength > 0) {
       finalUsage = estimateUsage(body, totalContentLength, isPassthrough ? FORMATS.OPENAI : sourceFormat);
-      if (isPassthrough) usage = finalUsage; else state.usage = finalUsage;
+      setUsage(finalUsage);
     }
 
     if (hasValidUsage(finalUsage)) {
@@ -186,22 +193,50 @@ export function createSSEStream(options = {}) {
     finalizeStream();
   };
 
+  const emitUsageTrailer = (controller) => {
+    if (!clientWantsUsageTrailer || usageTrailerSent) return;
+    let currentUsage = getUsage();
+    if (!hasValidUsage(currentUsage) && totalContentLength > 0) {
+      currentUsage = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
+      setUsage(currentUsage);
+      usageEstimated = true;
+    }
+    if (!hasValidUsage(currentUsage)) return;
+    usageTrailerSent = true;
+    const base = openAIChunkBase || { object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model };
+    const [trailer] = placeOpenAIStreamUsage([], {
+      base,
+      usage: formatClientUsage(currentUsage, FORMATS.OPENAI),
+      includeUsage: true,
+    });
+    const output = formatSSE(trailer, FORMATS.OPENAI);
+    reqLogger?.appendConvertedChunk?.(output);
+    controller.enqueue(sharedEncoder.encode(output));
+  };
+
   const applyFinishUsage = (item) => {
     const isFinishChunk = item.type === "message_delta" || item.choices?.[0]?.finish_reason;
     if (!state.finishReason || !isFinishChunk) return;
-    if (!hasValidUsage(item.usage) && !hasValidUsage(state.usage) && totalContentLength > 0) {
-      const estimated = estimateUsage(body, totalContentLength, sourceFormat);
-      item.usage = formatClientUsage(estimated, sourceFormat);
-      state.usage = estimated;
+    if (!hasValidUsage(item.usage) && !hasValidUsage(getUsage()) && totalContentLength > 0) {
+      setUsage(estimateUsage(body, totalContentLength, sourceFormat));
       usageEstimated = true;
-    } else if (state.usage) {
-      item.usage = formatClientUsage(state.usage, sourceFormat);
+    }
+    const currentUsage = getUsage();
+    if (currentUsage) {
+      placeOpenAIStreamUsage([item], {
+        usage: formatClientUsage(currentUsage, sourceFormat),
+        includeUsage: clientWantsUsageTrailer,
+      });
     }
   };
 
   const emitTranslated = (item, controller) => {
     if (endsWithOpenAIDone && item.object === "chat.completion.chunk" && !openAIChunkBase) {
       openAIChunkBase = { id: item.id, object: item.object, created: item.created, model: item.model };
+    }
+    if (clientWantsUsageTrailer && item.usage !== undefined && item.choices?.length) {
+      item = { ...item };
+      delete item.usage;
     }
     const output = formatSSE(toClientItem(item), sourceFormat);
     reqLogger?.appendConvertedChunk?.(output);
@@ -223,14 +258,9 @@ export function createSSEStream(options = {}) {
   const emitOpenAIDone = (controller) => {
     if (!endsWithOpenAIDone || openAIDoneSent) return;
     openAIDoneSent = true;
-    let output = "";
-    if (clientWantsUsageTrailer && hasValidUsage(state.usage) && !usageEstimated) {
-      const base = openAIChunkBase || { object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model };
-      output += formatSSE({ ...base, choices: [], usage: formatClientUsage(state.usage, FORMATS.OPENAI) }, FORMATS.OPENAI);
-    }
-    output += SSE_DONE;
-    reqLogger?.appendConvertedChunk?.(output);
-    controller.enqueue(sharedEncoder.encode(output));
+    emitUsageTrailer(controller);
+    reqLogger?.appendConvertedChunk?.(SSE_DONE);
+    controller.enqueue(sharedEncoder.encode(SSE_DONE));
   };
 
   // Passthrough: release a finish chunk held for the usage trailer, carrying
@@ -240,12 +270,13 @@ export function createSSEStream(options = {}) {
     if (!heldFinish) return;
     const held = heldFinish;
     heldFinish = null;
-    if (!hasValidUsage(usage)) {
-      usage = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
+    if (!hasValidUsage(getUsage())) {
+      setUsage(estimateUsage(body, totalContentLength, FORMATS.OPENAI));
       usageEstimated = true;
     }
+    const formattedUsage = formatClientUsage(getUsage(), FORMATS.OPENAI);
     for (const parsed of held) {
-      parsed.usage = formatClientUsage(usage, FORMATS.OPENAI);
+      parsed.usage = formattedUsage;
       const output = `data: ${JSON.stringify(parsed)}\n\n`;
       reqLogger?.appendConvertedChunk?.(output);
       controller.enqueue(sharedEncoder.encode(output));
@@ -387,15 +418,16 @@ export function createSSEStream(options = {}) {
               }
 
               const extracted = extractUsage(parsed);
-              if (extracted) {
-                usage = usageEstimated ? extracted : mergeUsage(usage, extracted);
-                usageEstimated = false;
+              if (extracted) recordExtractedUsage(extracted);
+
+              if (clientWantsUsageTrailer && parsed.object === "chat.completion.chunk" && !openAIChunkBase) {
+                openAIChunkBase = { id: parsed.id, object: parsed.object, created: parsed.created, model: parsed.model };
               }
 
-              // include_usage trailer: `choices: []` + usage, after the finish chunk.
-              const isUsageTrailer = Array.isArray(parsed.choices) && parsed.choices.length === 0 && !!extracted;
+              const isUsageTrailer = Array.isArray(parsed.choices) && parsed.choices.length === 0 && parsed.usage != null;
               if (isUsageTrailer && heldFinish) emitHeldFinish(controller);
               if (isUsageTrailer && dropUsageTrailer) continue;
+              if (isUsageTrailer) usageTrailerSent = true;
 
               // Usage was recorded above from the raw chunk; the client copy loses
               // upstream billing fields (OpenRouter's cost, is_byok, cost_details).
@@ -408,7 +440,12 @@ export function createSSEStream(options = {}) {
               responsesTerminal = isOpenAIResponsesTerminalEvent(currentOpenAIResponsesEvent, parsed);
 
               const isFinishChunk = parsed.choices?.[0]?.finish_reason;
-              if (isFinishChunk && !hasValidUsage(parsed.usage) && awaitUsageTrailer) {
+              if (isFinishChunk && clientWantsUsageTrailer && parsed.usage !== undefined) {
+                delete parsed.usage;
+                fieldsInjected = true;
+              }
+              const attachFinishUsage = isFinishChunk && !clientWantsUsageTrailer;
+              if (attachFinishUsage && !hasValidUsage(parsed.usage) && dropUsageTrailer) {
                 // Content (or a tool-call delta) riding on the finish chunk goes out
                 // now; only the empty finish waits for the trailer.
                 const finishChoice = parsed.choices[0];
@@ -429,15 +466,15 @@ export function createSSEStream(options = {}) {
                   }, PENDING_COMPLETION_FLUSH_MS);
                 }
                 continue;
-              } else if (isFinishChunk && !hasValidUsage(parsed.usage)) {
+              } else if (attachFinishUsage && !hasValidUsage(parsed.usage)) {
                 const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
                 parsed.usage = formatClientUsage(estimated, FORMATS.OPENAI);
                 output = `data: ${JSON.stringify(parsed)}\n`;
-                usage = estimated;
+                setUsage(estimated);
                 usageEstimated = true;
                 injectedUsage = true;
-              } else if (isFinishChunk && usage) {
-                parsed.usage = formatClientUsage(usage, FORMATS.OPENAI);
+              } else if (attachFinishUsage && getUsage()) {
+                parsed.usage = formatClientUsage(getUsage(), FORMATS.OPENAI);
                 output = `data: ${JSON.stringify(parsed)}\n`;
                 injectedUsage = true;
               } else if (idFixed || fieldsInjected || toolCallIdFixed || toolNameRestored) {
@@ -452,11 +489,10 @@ export function createSSEStream(options = {}) {
             }
           }
 
-          // [DONE] without a usage trailer: release the held finish chunk first.
           const isDoneLine = trimmed.startsWith("data:") && trimmed.slice(5).trim() === "[DONE]";
           if (isDoneLine) {
             emitHeldFinish(controller);
-            // The upstream's own [DONE] goes out below; flush() must not add a second.
+            emitUsageTrailer(controller);
             streamDoneSent = true;
           }
 
@@ -560,13 +596,8 @@ export function createSSEStream(options = {}) {
           }
         }
 
-        // Extract usage
         const extracted = extractUsage(parsed);
-        if (extracted) {
-          // Keep original usage for logging; a late real trailer replaces an estimate.
-          state.usage = usageEstimated ? extracted : mergeUsage(state.usage, extracted);
-          usageEstimated = false;
-        }
+        if (extracted) recordExtractedUsage(extracted);
 
         // Responses same-format passthrough: re-emit with original event framing
         if (keepsOpenAIResponsesFormat && openAIResponsesEventName) {
@@ -602,7 +633,7 @@ export function createSSEStream(options = {}) {
             }
 
             if (heldTail) { heldTail.push(item); continue; }
-            if (holdClaudeFinish && item.type === "message_delta" && state.finishReason && !hasValidUsage(state.usage)) {
+            if (holdClaudeFinish && item.type === "message_delta" && state.finishReason && !hasValidUsage(getUsage())) {
               heldTail = [item];
               heldTailTimer = setTimeout(() => {
                 heldTailTimer = null;
@@ -615,8 +646,7 @@ export function createSSEStream(options = {}) {
             emitTranslated(item, controller);
           }
         }
-        // Real usage arrived (the include_usage trailer): release the held finish.
-        if (heldTail && extracted && hasValidUsage(state.usage)) emitHeldTail(controller);
+        if (heldTail && extracted && hasValidUsage(getUsage())) emitHeldTail(controller);
 
         // The completion deferral can outlive the upstream: a broken chat upstream
         // may stall after finish_reason with no usage trailer and no [DONE], holding
@@ -652,18 +682,16 @@ export function createSSEStream(options = {}) {
           if (buffer.trim().startsWith("data:")) {
             try { tail = JSON.parse(buffer.trim().slice(5).trim()); } catch { /* not JSON ([DONE] or partial): leave it */ }
           }
-          if (heldFinish && tail) {
-            const extracted = Array.isArray(tail?.choices) && tail.choices.length === 0 ? extractUsage(tail) : null;
-            if (extracted) {
-              usage = usageEstimated ? extracted : mergeUsage(usage, extracted);
-              usageEstimated = false;
+          if (tail) {
+            const tailIsUsageTrailer = Array.isArray(tail?.choices) && tail.choices.length === 0 && tail.usage != null;
+            const extracted = tailIsUsageTrailer ? extractUsage(tail) : null;
+            if (extracted) recordExtractedUsage(extracted);
+            if (tailIsUsageTrailer) {
               if (dropUsageTrailer) buffer = "";
+              else usageTrailerSent = true;
             }
           }
           emitHeldFinish(controller);
-          // An unterminated trailing "data: [DONE]" is the upstream sentinel: don't
-          // forward it raw (it would glue onto the properly framed one appended
-          // below, #5592).
           const tailLine = buffer.trim();
           const tailIsDone = tailLine.startsWith("data:") && tailLine.slice(5).trim() === "[DONE]";
           if (!tailIsDone && buffer) {
@@ -677,6 +705,7 @@ export function createSSEStream(options = {}) {
             reqLogger?.appendConvertedChunk?.(output);
             controller.enqueue(sharedEncoder.encode(output));
           }
+          emitUsageTrailer(controller);
 
           // IMPORTANT: In passthrough mode we still must terminate the SSE stream.
           // Some clients (e.g. OpenClaw) expect the OpenAI-style sentinel:
@@ -705,13 +734,8 @@ export function createSSEStream(options = {}) {
           // counts — so it has to go through.
           const isDoneSentinel = parsed?.done && targetFormat !== FORMATS.OLLAMA;
           if (parsed && !isDoneSentinel) {
-            // Same accumulation the transform loop does, so finalizeStream() can
-            // log a tail chunk's tokens instead of falling back to null.
             const extracted = extractUsage(parsed);
-            if (extracted) {
-              state.usage = usageEstimated ? extracted : mergeUsage(state.usage, extracted);
-              usageEstimated = false;
-            }
+            if (extracted) recordExtractedUsage(extracted);
 
             const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
 
@@ -726,9 +750,7 @@ export function createSSEStream(options = {}) {
               for (const item of translated) {
                 if (item === null || item === undefined) continue;
                 if (heldTail) { heldTail.push(item); continue; }
-                const output = formatSSE(toClientItem(item), sourceFormat);
-                reqLogger?.appendConvertedChunk?.(output);
-                controller.enqueue(sharedEncoder.encode(output));
+                emitTranslated(item, controller);
               }
             }
           }
@@ -747,9 +769,7 @@ export function createSSEStream(options = {}) {
         if (flushed?.length > 0) {
           for (const item of flushed) {
             if (item === null || item === undefined) continue;
-            const output = formatSSE(toClientItem(item), sourceFormat);
-            reqLogger?.appendConvertedChunk?.(output);
-            controller.enqueue(sharedEncoder.encode(output));
+            emitTranslated(item, controller);
           }
         }
 
