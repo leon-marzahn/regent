@@ -6,6 +6,10 @@ export function openaiCacheWriteTokens(details) {
   return details?.cache_creation_tokens ?? details?.cache_write_tokens;
 }
 
+export function openaiCacheReadTokens(details) {
+  return details?.cached_tokens ?? details?.cache_tokens;
+}
+
 // USD the request actually cost, as an aggregator reports it in usage (OpenRouter:
 // `cost`, which with BYOK is only OpenRouter's fee; the upstream then bills
 // cost_details.upstream_inference_cost to the user's own key). undefined when absent.
@@ -99,7 +103,7 @@ export function toGeminiUsageMetadata(usage) {
     totalTokenCount: n(usage.total_tokens),
   };
   if (reasoning > 0) meta.thoughtsTokenCount = reasoning;
-  const cached = n(usage.prompt_tokens_details?.cached_tokens);
+  const cached = n(openaiCacheReadTokens(usage.prompt_tokens_details));
   if (cached > 0) meta.cachedContentTokenCount = cached;
   return meta;
 }
@@ -112,7 +116,7 @@ export function toOpenAIUsage(raw, kind) {
 }
 
 export function claudeUsageFromOpenAI(usage) {
-  const cacheRead = n(usage?.prompt_tokens_details?.cached_tokens);
+  const cacheRead = n(openaiCacheReadTokens(usage?.prompt_tokens_details));
   const cacheCreate = n(openaiCacheWriteTokens(usage?.prompt_tokens_details));
   return {
     input_tokens: Math.max(0, n(usage?.prompt_tokens) - cacheRead - cacheCreate),
@@ -120,6 +124,40 @@ export function claudeUsageFromOpenAI(usage) {
     cache_read_input_tokens: cacheRead,
     cache_creation_input_tokens: cacheCreate,
   };
+}
+
+export function mergeClaudeUsage(prev, patch) {
+  const input = typeof patch.input_tokens === "number" ? patch.input_tokens : n(prev?.input_tokens);
+  const output = typeof patch.output_tokens === "number" ? patch.output_tokens : n(prev?.output_tokens);
+  const cacheRead =
+    typeof patch.cache_read_input_tokens === "number"
+      ? patch.cache_read_input_tokens
+      : n(prev?.cache_read_input_tokens);
+  const cacheCreate =
+    typeof patch.cache_creation_input_tokens === "number"
+      ? patch.cache_creation_input_tokens
+      : n(prev?.cache_creation_input_tokens);
+  const merged = { input_tokens: input, output_tokens: output };
+  if (cacheRead > 0) merged.cache_read_input_tokens = cacheRead;
+  if (cacheCreate > 0) merged.cache_creation_input_tokens = cacheCreate;
+  return merged;
+}
+
+export function mergeOpenAIUsageAsClaude(prev, rawUsage) {
+  const converted = claudeUsageFromOpenAI(rawUsage);
+  const patch = {};
+  if (typeof rawUsage.prompt_tokens === "number") patch.input_tokens = converted.input_tokens;
+  if (typeof rawUsage.completion_tokens === "number") patch.output_tokens = converted.output_tokens;
+  if (typeof openaiCacheReadTokens(rawUsage.prompt_tokens_details) === "number") {
+    patch.cache_read_input_tokens = converted.cache_read_input_tokens;
+  }
+  if (typeof openaiCacheWriteTokens(rawUsage.prompt_tokens_details) === "number") {
+    patch.cache_creation_input_tokens = converted.cache_creation_input_tokens;
+  }
+  const merged = mergeClaudeUsage(prev, patch);
+  const costUsd = reportedUsageCost(rawUsage) ?? prev?.cost_usd;
+  if (costUsd !== undefined) merged.cost_usd = costUsd;
+  return merged;
 }
 
 function copyDefined(target, source, keys) {

@@ -2,7 +2,7 @@ import { register } from "../index.js";
 import { FORMATS } from "../formats.js";
 import { ROLE, OPENAI_BLOCK, CLAUDE_BLOCK, OPENAI_FINISH } from "../schema/index.js";
 import { buildChunk } from "../concerns/chunk.js";
-import { claudeUsageFromOpenAI, toOpenAIUsage } from "../concerns/usage.js";
+import { claudeUsageFromOpenAI, mergeClaudeUsage, toOpenAIUsage } from "../concerns/usage.js";
 import { reasoningDelta } from "../concerns/reasoning.js";
 import { toOpenAIFinish } from "../concerns/finishReason.js";
 
@@ -108,17 +108,11 @@ export function claudeToOpenAIResponse(chunk, state) {
       // Anthropic sends input/cache in message_start and only output here, so
       // fall back to cache captured in message_start when the delta omits it.
       if (chunk.usage && typeof chunk.usage === "object") {
-        const prev = claudeUsageFromOpenAI(state.usage);
-        const inputTokens = typeof chunk.usage.input_tokens === "number" ? chunk.usage.input_tokens : prev.input_tokens;
-        const outputTokens = typeof chunk.usage.output_tokens === "number" ? chunk.usage.output_tokens : 0;
-        const cacheReadTokens = typeof chunk.usage.cache_read_input_tokens === "number" ? chunk.usage.cache_read_input_tokens : prev.cache_read_input_tokens;
-        const cacheCreationTokens = typeof chunk.usage.cache_creation_input_tokens === "number" ? chunk.usage.cache_creation_input_tokens : prev.cache_creation_input_tokens;
-        state.usage = toOpenAIUsage({
-          input_tokens: inputTokens,
-          output_tokens: outputTokens,
-          cache_read_input_tokens: cacheReadTokens,
-          cache_creation_input_tokens: cacheCreationTokens
-        }, "claude");
+        const merged = mergeClaudeUsage(claudeUsageFromOpenAI(state.usage), {
+          ...chunk.usage,
+          output_tokens: typeof chunk.usage.output_tokens === "number" ? chunk.usage.output_tokens : 0,
+        });
+        state.usage = toOpenAIUsage(merged, "claude");
       }
 
       if (chunk.delta?.stop_reason) {

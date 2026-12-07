@@ -20,6 +20,7 @@ export default {
   transport: {
     baseUrl: "https://api.volink.org/v1/chat/completions",
     validateUrl: "https://api.volink.org/v1/models",
+    quirks: { topLevelCacheControl: { default: { type: "ephemeral" } } },
   },
   // The catalogue at /v1/models is public, so modelsFetcher lists every id
   // (including the -by-<vendor> variants); the ids below are a seed.

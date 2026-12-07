@@ -3,7 +3,7 @@
  */
 
 import { FORMATS } from "../translator/formats.js";
-import { fromCanonicalUsage, openaiCacheWriteTokens, reportedUsageCost, resolveUsageFormat } from "../translator/concerns/usage.js";
+import { fromCanonicalUsage, openaiCacheReadTokens, openaiCacheWriteTokens, reportedUsageCost, resolveUsageFormat } from "../translator/concerns/usage.js";
 
 // Legacy per-chunk usage console line; off by default (superseded by "📊 done")
 const DEBUG_USAGE = process.env.LOG_USAGE_VERBOSE === "1";
@@ -228,8 +228,8 @@ export function canonicalizeUsage(usage) {
     // cache-read count is silently dropped on every buildUsage()-derived usage.
     cached = num(
       usage.cached_tokens ??
-        usage.prompt_tokens_details?.cached_tokens ??
-        usage.input_tokens_details?.cached_tokens,
+        openaiCacheReadTokens(usage.prompt_tokens_details) ??
+        openaiCacheReadTokens(usage.input_tokens_details),
     );
   }
 
@@ -273,6 +273,14 @@ export function hasValidUsage(usage) {
   }
 
   return false;
+}
+
+export function hasOutputUsage(usage) {
+  if (!usage || typeof usage !== "object") return false;
+  return (
+    (typeof usage.completion_tokens === "number" && usage.completion_tokens > 0) ||
+    (typeof usage.output_tokens === "number" && usage.output_tokens > 0)
+  );
 }
 
 /**
@@ -323,11 +331,22 @@ export function extractUsage(chunk) {
     return normalizeUsage({
       prompt_tokens: chunk.usage.prompt_tokens,
       completion_tokens: chunk.usage.completion_tokens || 0,
-      cached_tokens: chunk.usage.prompt_tokens_details?.cached_tokens || chunk.usage.prompt_cache_hit_tokens,
+      cached_tokens:
+        openaiCacheReadTokens(chunk.usage.prompt_tokens_details) || chunk.usage.prompt_cache_hit_tokens,
       reasoning_tokens: chunk.usage.completion_tokens_details?.reasoning_tokens,
       credits: chunk.usage.credits,
       cost_usd: reportedUsageCost(chunk.usage),
       prompt_tokens_details: chunk.usage.prompt_tokens_details,
+      completion_tokens_details: chunk.usage.completion_tokens_details
+    });
+  }
+
+  if (chunk.usage && typeof chunk.usage === "object" && chunk.usage.completion_tokens !== undefined) {
+    return normalizeUsage({
+      completion_tokens: chunk.usage.completion_tokens,
+      reasoning_tokens: chunk.usage.completion_tokens_details?.reasoning_tokens,
+      credits: chunk.usage.credits,
+      cost_usd: reportedUsageCost(chunk.usage),
       completion_tokens_details: chunk.usage.completion_tokens_details
     });
   }
@@ -492,7 +511,7 @@ export function logUsage(provider, usage, model = null, connectionId = null, api
   }
 
   // Add cache info if present (unified from different formats)
-  const cacheRead = usage.cache_read_input_tokens || usage.cached_tokens || usage.prompt_tokens_details?.cached_tokens;
+  const cacheRead = usage.cache_read_input_tokens || usage.cached_tokens || openaiCacheReadTokens(usage.prompt_tokens_details);
   if (cacheRead) msg += ` | cache_read=${cacheRead}`;
 
   const cacheCreation = usage.cache_creation_input_tokens;

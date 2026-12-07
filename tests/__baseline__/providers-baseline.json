@@ -1312,6 +1312,13 @@
   "volink": {
     "baseUrl": "https://api.volink.org/v1/chat/completions",
     "validateUrl": "https://api.volink.org/v1/models",
+    "quirks": {
+      "topLevelCacheControl": {
+        "default": {
+          "type": "ephemeral"
+        }
+      }
+    },
     "format": "openai"
   },
   "runcrate": {

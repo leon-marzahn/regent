@@ -3,8 +3,8 @@ import { FORMATS } from "../translator/formats.js";
 import { PROVIDERS } from "../config/providers.js";
 import { liftReasoningAliases } from "../translator/concerns/reasoning.js";
 import { trackPendingRequest, appendRequestLog } from "@/lib/usageDb.js";
-import { extractUsage, mergeUsage, hasValidUsage, estimateUsage, logUsage, formatClientUsage, stripClientUsage, COLORS } from "./usageTracking.js";
-import { parseSSELine, hasValuableContent, fixInvalidId, formatSSE, ensureStreamToolCallIds } from "./streamHelpers.js";
+import { extractUsage, mergeUsage, hasValidUsage, hasOutputUsage, estimateUsage, logUsage, formatClientUsage, stripClientUsage, COLORS } from "./usageTracking.js";
+import { parseSSELine, hasValuableContent, isUsageOnlyChunk, toolCallsDeltaLength, fixInvalidId, formatSSE, ensureStreamToolCallIds } from "./streamHelpers.js";
 import { restoreToolNames } from "./opencodeFingerprint.js";
 import { getOpenAIResponsesEventName, isOpenAIResponsesTerminalEvent, formatIncompleteOpenAIResponsesStreamFailure } from "./responsesStreamHelpers.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
@@ -416,6 +416,7 @@ export function createSSEStream(options = {}) {
                 totalContentLength += reasoning.length;
                 accumulatedThinking += reasoning;
               }
+              totalContentLength += toolCallsDeltaLength(delta?.tool_calls);
 
               const extracted = extractUsage(parsed);
               if (extracted) recordExtractedUsage(extracted);
@@ -424,10 +425,16 @@ export function createSSEStream(options = {}) {
                 openAIChunkBase = { id: parsed.id, object: parsed.object, created: parsed.created, model: parsed.model };
               }
 
-              const isUsageTrailer = Array.isArray(parsed.choices) && parsed.choices.length === 0 && parsed.usage != null;
+              const isUsageTrailer = isUsageOnlyChunk(parsed);
               if (isUsageTrailer && heldFinish) emitHeldFinish(controller);
               if (isUsageTrailer && dropUsageTrailer) continue;
-              if (isUsageTrailer) usageTrailerSent = true;
+              if (isUsageTrailer) {
+                usageTrailerSent = true;
+                if (getUsage()) {
+                  parsed = { ...parsed, usage: formatClientUsage(getUsage(), FORMATS.OPENAI) };
+                  fieldsInjected = true;
+                }
+              }
 
               // Usage was recorded above from the raw chunk; the client copy loses
               // upstream billing fields (OpenRouter's cost, is_byok, cost_details).
@@ -466,7 +473,7 @@ export function createSSEStream(options = {}) {
                   }, PENDING_COMPLETION_FLUSH_MS);
                 }
                 continue;
-              } else if (attachFinishUsage && !hasValidUsage(parsed.usage)) {
+              } else if (attachFinishUsage && !hasValidUsage(parsed.usage) && !hasValidUsage(getUsage())) {
                 const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
                 parsed.usage = formatClientUsage(estimated, FORMATS.OPENAI);
                 output = `data: ${JSON.stringify(parsed)}\n`;
@@ -569,17 +576,22 @@ export function createSSEStream(options = {}) {
           totalContentLength += parsed.delta.thinking.length;
           accumulatedThinking += parsed.delta.thinking;
         }
+        if (typeof parsed.delta?.partial_json === "string") {
+          totalContentLength += parsed.delta.partial_json.length;
+        }
+        if (parsed.type === "content_block_start" && parsed.content_block?.type === "tool_use" && typeof parsed.content_block.name === "string") {
+          totalContentLength += parsed.content_block.name.length;
+        }
         
-        // OpenAI format - content
         if (parsed.choices?.[0]?.delta?.content) {
           totalContentLength += parsed.choices[0].delta.content.length;
           accumulatedContent += parsed.choices[0].delta.content;
         }
-        // OpenAI format - reasoning
         if (parsed.choices?.[0]?.delta?.reasoning_content) {
           totalContentLength += parsed.choices[0].delta.reasoning_content.length;
           accumulatedThinking += parsed.choices[0].delta.reasoning_content;
         }
+        totalContentLength += toolCallsDeltaLength(parsed.choices?.[0]?.delta?.tool_calls);
         
         // Gemini format
         if (parsed.candidates?.[0]?.content?.parts) {
@@ -633,7 +645,7 @@ export function createSSEStream(options = {}) {
             }
 
             if (heldTail) { heldTail.push(item); continue; }
-            if (holdClaudeFinish && item.type === "message_delta" && state.finishReason && !hasValidUsage(getUsage())) {
+            if (holdClaudeFinish && item.type === "message_delta" && state.finishReason && !hasOutputUsage(getUsage())) {
               heldTail = [item];
               heldTailTimer = setTimeout(() => {
                 heldTailTimer = null;
@@ -646,7 +658,7 @@ export function createSSEStream(options = {}) {
             emitTranslated(item, controller);
           }
         }
-        if (heldTail && extracted && hasValidUsage(getUsage())) emitHeldTail(controller);
+        if (heldTail && extracted && hasOutputUsage(getUsage())) emitHeldTail(controller);
 
         // The completion deferral can outlive the upstream: a broken chat upstream
         // may stall after finish_reason with no usage trailer and no [DONE], holding
@@ -683,7 +695,7 @@ export function createSSEStream(options = {}) {
             try { tail = JSON.parse(buffer.trim().slice(5).trim()); } catch { /* not JSON ([DONE] or partial): leave it */ }
           }
           if (tail) {
-            const tailIsUsageTrailer = Array.isArray(tail?.choices) && tail.choices.length === 0 && tail.usage != null;
+            const tailIsUsageTrailer = isUsageOnlyChunk(tail);
             const extracted = tailIsUsageTrailer ? extractUsage(tail) : null;
             if (extracted) recordExtractedUsage(extracted);
             if (tailIsUsageTrailer) {
