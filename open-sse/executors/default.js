@@ -137,6 +137,11 @@ export class DefaultExecutor extends BaseExecutor {
       if (matchesModelPrefix(transformed.model ?? model, this.config.quirks?.autoCacheBreakpoints)) {
         transformed = anchorOpenAICache(transformed);
       }
+      const defaultCacheControl = this.config.quirks?.topLevelCacheControl?.default;
+      if (defaultCacheControl && transformed.cache_control == null) {
+        if (transformed === body) transformed = { ...transformed };
+        transformed.cache_control = { ...defaultCacheControl };
+      }
       stripUnsupportedParams(this.provider, model, transformed);
     }
 

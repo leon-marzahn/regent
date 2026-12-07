@@ -38,19 +38,23 @@ export function parseSSELine(line, format = null) {
   }
 }
 
-// Check if chunk has valuable content (not empty)
+function hasChoicePayload(choice) {
+  if (choice?.finish_reason) return true;
+  const delta = choice?.delta;
+  if (!delta) return false;
+  return Boolean(
+    (delta.content && delta.content !== "") ||
+    (delta.reasoning_content && delta.reasoning_content !== "") ||
+    (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) ||
+    delta.role
+  );
+}
+
 export function hasValuableContent(chunk, format) {
-  // OpenAI format
   if (format === FORMATS.OPENAI && chunk.choices?.[0]?.delta) {
-    const delta = chunk.choices[0].delta;
-    return delta.content && delta.content !== "" ||
-           delta.reasoning_content && delta.reasoning_content !== "" ||
-           delta.tool_calls && delta.tool_calls.length > 0 ||
-           chunk.choices[0].finish_reason ||
-           delta.role;
+    return hasChoicePayload(chunk.choices[0]) || (chunk.usage != null && typeof chunk.usage === "object");
   }
 
-  // Claude format
   if (format === FORMATS.CLAUDE) {
     const isContentBlockDelta = chunk.type === "content_block_delta";
     const hasText = chunk.delta?.text && chunk.delta.text !== "";
@@ -64,7 +68,24 @@ export function hasValuableContent(chunk, format) {
     return true;
   }
 
-  return true; // Other formats: keep all chunks
+  return true;
+}
+
+export function isUsageOnlyChunk(chunk) {
+  if (!chunk?.usage || typeof chunk.usage !== "object") return false;
+  if (!Array.isArray(chunk.choices)) return false;
+  if (chunk.choices.length === 0) return true;
+  return !hasChoicePayload(chunk.choices[0]);
+}
+
+export function toolCallsDeltaLength(toolCalls) {
+  if (!Array.isArray(toolCalls)) return 0;
+  let length = 0;
+  for (const tc of toolCalls) {
+    if (typeof tc?.function?.name === "string") length += tc.function.name.length;
+    if (typeof tc?.function?.arguments === "string") length += tc.function.arguments.length;
+  }
+  return length;
 }
 
 // Ensure every streamed tool_call carries an id.

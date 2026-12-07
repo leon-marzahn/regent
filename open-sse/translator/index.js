@@ -98,8 +98,10 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   // Expose to downstream translators (gemini-cli/antigravity envelopes) that run after envelope is stripped
   if (credentials) credentials._clientSessionId = clientSessionId;
 
+  const providerQuirks = PROVIDERS[provider]?.quirks;
   const translationOptions = {
-    preserveCacheControl: targetFormat === FORMATS.OPENAI && !!PROVIDERS[provider]?.quirks?.preserveCacheControl,
+    preserveCacheControl: targetFormat === FORMATS.OPENAI && !!providerQuirks?.preserveCacheControl,
+    preserveTopLevelCacheControl: targetFormat === FORMATS.OPENAI && !!providerQuirks?.topLevelCacheControl,
   };
 
   // If same format, skip translation steps

@@ -104,6 +104,10 @@ export function claudeToOpenAIRequest(model, body, stream, credentials, opts = {
     result.reasoning = body.reasoning;
   }
 
+  if (opts.preserveTopLevelCacheControl && body.cache_control && typeof body.cache_control === "object" && !Array.isArray(body.cache_control)) {
+    result.cache_control = { ...body.cache_control };
+  }
+
   return result;
 }
 
