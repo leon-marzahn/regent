@@ -265,7 +265,7 @@ export class KiroService {
    * best-matching profileArn. API keys use the Amazon Q model catalog instead;
    * ListAvailableProfiles does not support TokenType=API_KEY.
    */
-  async listAvailableProfiles(accessToken, region = "us-east-1") {
+  async listAvailableProfiles(credentials, region = "us-east-1") {
     assertValidAwsRegion(region);
     const endpoint = `https://codewhisperer.${region}.amazonaws.com`;
 
@@ -274,9 +274,9 @@ export class KiroService {
       headers: {
         "Content-Type": "application/x-amz-json-1.0",
         "x-amz-target": "AmazonCodeWhispererService.ListAvailableProfiles",
-        "Authorization": `Bearer ${accessToken}`,
+        "Authorization": `Bearer ${credentials.accessToken}`,
         "Accept": "application/json",
-        ...buildKiroIdentityHeaders({ accessToken }),
+        ...buildKiroIdentityHeaders(credentials),
       },
       body: JSON.stringify({ maxResults: 10 }),
     });
@@ -353,18 +353,19 @@ export class KiroService {
   /**
    * List available models from CodeWhisperer API
    */
-  async listAvailableModels(accessToken, profileArn) {
+  async listAvailableModels(credentials) {
     const endpoint = "https://codewhisperer.us-east-1.amazonaws.com";
     const target = "AmazonCodeWhispererService.ListAvailableModels";
+    const profileArn = credentials?.providerSpecificData?.profileArn;
 
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-amz-json-1.0",
         "x-amz-target": target,
-        "Authorization": `Bearer ${accessToken}`,
+        "Authorization": `Bearer ${credentials.accessToken}`,
         "Accept": "application/json",
-        ...buildKiroIdentityHeaders({ accessToken, providerSpecificData: { profileArn } }),
+        ...buildKiroIdentityHeaders(credentials),
       },
       body: JSON.stringify({
         origin: "AI_EDITOR",

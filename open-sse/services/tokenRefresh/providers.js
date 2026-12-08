@@ -315,18 +315,20 @@ export async function refreshCodexToken(refreshToken, log) {
   }, log);
 }
 
-async function resolveKiroProfileArnPatch(providerSpecificData, accessToken, refreshedArn) {
-  if (providerSpecificData?.profileArn) return {};
+async function resolveKiroProfileArnPatch(credentials, accessToken, refreshedArn) {
+  if (credentials?.providerSpecificData?.profileArn) return {};
   let profileArn = refreshedArn?.trim?.() || null;
   if (!profileArn) {
     const { fetchKiroProfileArn } = await import("../../../src/lib/oauth/providers.js");
-    profileArn = await fetchKiroProfileArn(accessToken);
+    profileArn = await fetchKiroProfileArn({ ...credentials, accessToken });
   }
   return profileArn ? { providerSpecificData: { profileArn } } : {};
 }
 
-export async function refreshKiroToken(refreshToken, providerSpecificData, log, proxyOptions = null) {
+export async function refreshKiroToken(credentials, log, proxyOptions = null) {
+  const refreshToken = credentials?.refreshToken;
   if (!refreshToken) return null;
+  const providerSpecificData = credentials.providerSpecificData;
   return dedupRefresh("kiro", refreshToken, async () => {
   const authMethod = providerSpecificData?.authMethod;
   const clientId = providerSpecificData?.clientId;
@@ -417,7 +419,7 @@ export async function refreshKiroToken(refreshToken, providerSpecificData, log, 
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken || refreshToken,
       expiresIn: tokens.expiresIn,
-      ...(await resolveKiroProfileArnPatch(providerSpecificData, tokens.accessToken, tokens.profileArn)),
+      ...(await resolveKiroProfileArnPatch(credentials, tokens.accessToken, tokens.profileArn)),
     };
   }
 
@@ -426,7 +428,7 @@ export async function refreshKiroToken(refreshToken, providerSpecificData, log, 
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...buildKiroIdentityHeaders({ refreshToken }),
+      ...buildKiroIdentityHeaders(credentials),
     },
     body: JSON.stringify({
       refreshToken: refreshToken,
@@ -453,7 +455,7 @@ export async function refreshKiroToken(refreshToken, providerSpecificData, log, 
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken || refreshToken,
     expiresIn: tokens.expiresIn,
-    ...(await resolveKiroProfileArnPatch(providerSpecificData, tokens.accessToken, tokens.profileArn)),
+    ...(await resolveKiroProfileArnPatch(credentials, tokens.accessToken, tokens.profileArn)),
   };
   }, log);
 }

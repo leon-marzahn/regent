@@ -1522,12 +1522,7 @@ export class KiroExecutor extends BaseExecutor {
 
     try {
       // Use centralized refreshKiroToken function (handles both AWS SSO OIDC and Social Auth)
-      const result = await refreshKiroToken(
-        credentials.refreshToken,
-        credentials.providerSpecificData,
-        log,
-        proxyOptions
-      );
+      const result = await refreshKiroToken(credentials, log, proxyOptions);
 
       return result;
     } catch (error) {

@@ -93,7 +93,7 @@ describe("Kiro client identity (#5613)", () => {
 
   it("sends the identity on every usage endpoint attempt", async () => {
     proxyFetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => "" });
-    await getKiroUsage("test-access-token", credentials.providerSpecificData).catch(() => {});
+    await getKiroUsage(credentials).catch(() => {});
     expect(proxyFetchMock).toHaveBeenCalledTimes(3);
     for (const [, init] of proxyFetchMock.mock.calls) expectCurrentIdentity(init.headers);
   });
@@ -106,9 +106,12 @@ describe("Kiro client identity (#5613)", () => {
     vi.stubGlobal("fetch", fetchMock);
     const service = new KiroService();
     await service.listAvailableApiKeyModels("test-api-key");
-    await service.listAvailableProfiles("test-access-token");
-    await service.listAvailableModels("test-access-token", "arn:aws:codewhisperer:us-east-1:1:profile/A");
-    await fetchKiroProfileArn("test-access-token");
+    await service.listAvailableProfiles({ accessToken: "test-access-token" });
+    await service.listAvailableModels({
+      accessToken: "test-access-token",
+      providerSpecificData: { profileArn: "arn:aws:codewhisperer:us-east-1:1:profile/A" },
+    });
+    await fetchKiroProfileArn({ accessToken: "test-access-token" });
     expect(fetchMock).toHaveBeenCalledTimes(4);
     for (const [, init] of fetchMock.mock.calls) {
       expectCurrentIdentity(init.headers);
