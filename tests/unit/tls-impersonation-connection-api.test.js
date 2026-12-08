@@ -143,16 +143,24 @@ describe("per-connection upstream routing setting", () => {
   });
 
   async function putStatus(id, body) {
-    const res = await updateConnection(request("PUT", `https://regent.local/api/providers/${id}`, body), {
-      params: Promise.resolve({ id }),
-    });
+    const res = await updateConnection(
+      request("PUT", `https://regent.local/api/providers/${id}`, body),
+      {
+        params: Promise.resolve({ id }),
+      },
+    );
     return { status: res.status, body: await res.json() };
   }
 
   it("lowercases and deduplicates valid slugs", async () => {
     const id = await createOpenRouter();
-    expect((await put(id, { providerRouting: { only: ["Anthropic", "anthropic", "Google-Vertex/Global"] } })).providerRouting)
-      .toEqual({ only: ["anthropic", "google-vertex/global"] });
+    expect(
+      (
+        await put(id, {
+          providerRouting: { only: ["Anthropic", "anthropic", "Google-Vertex/Global"] },
+        })
+      ).providerRouting,
+    ).toEqual({ only: ["anthropic", "google-vertex/global"] });
   });
 
   it("rejects invalid input with a 400 and keeps the stored policy", async () => {
@@ -179,23 +187,45 @@ describe("per-connection upstream routing setting", () => {
   it("validates routing on create too: stores the validated value, refuses bad input", async () => {
     const create = async (provider, extra) => {
       const res = await createConnection(
-        request("POST", "https://regent.local/api/providers", { provider, name: `c-${Math.random()}`, apiKey: "sk-test", ...extra }),
+        request("POST", "https://regent.local/api/providers", {
+          provider,
+          name: `c-${Math.random()}`,
+          apiKey: "sk-test",
+          ...extra,
+        }),
       );
       return { status: res.status, body: await res.json() };
     };
 
-    const ok = await create("openrouter", { providerRouting: { only: ["Google-Vertex/Global"], allow_fallbacks: false } });
+    const ok = await create("openrouter", {
+      providerRouting: { only: ["Google-Vertex/Global"], allow_fallbacks: false },
+    });
     expect(ok.status).toBe(201);
-    expect((await getStoredConnection(ok.body.connection.id)).providerSpecificData.providerRouting)
-      .toEqual({ only: ["google-vertex/global"], allow_fallbacks: false });
+    expect(
+      (await getStoredConnection(ok.body.connection.id)).providerSpecificData.providerRouting,
+    ).toEqual({ only: ["google-vertex/global"], allow_fallbacks: false });
 
-    const nested = await create("openrouter", { providerSpecificData: { providerRouting: { order: "anthropic" } } });
+    const nested = await create("openrouter", {
+      providerSpecificData: { providerRouting: { order: "anthropic" } },
+    });
     expect(nested.status).toBe(201);
-    expect((await getStoredConnection(nested.body.connection.id)).providerSpecificData.providerRouting)
-      .toEqual({ order: ["anthropic"] });
+    expect(
+      (await getStoredConnection(nested.body.connection.id)).providerSpecificData.providerRouting,
+    ).toEqual({ order: ["anthropic"] });
 
     const bad = [
-      ["openrouter", { providerSpecificData: { providerRouting: { only: ["bad slug", "x/y/z"], allow_fallbacks: "false", sort: "price" } } }],
+      [
+        "openrouter",
+        {
+          providerSpecificData: {
+            providerRouting: {
+              only: ["bad slug", "x/y/z"],
+              allow_fallbacks: "false",
+              sort: "price",
+            },
+          },
+        },
+      ],
       ["openrouter", { providerRouting: "anthropic" }],
       ["groq", { providerSpecificData: { providerRouting: { only: ["anthropic"] } } }],
     ];
@@ -208,7 +238,11 @@ describe("per-connection upstream routing setting", () => {
 
   it("refuses routing for providers without the quirk and never keeps one there", async () => {
     const created = await createConnection(
-      request("POST", "https://regent.local/api/providers", { provider: "openai", name: "no routing", apiKey: "sk-test" }),
+      request("POST", "https://regent.local/api/providers", {
+        provider: "openai",
+        name: "no routing",
+        apiKey: "sk-test",
+      }),
     );
     const id = (await created.json()).connection.id;
     const res = await putStatus(id, { providerRouting: { only: ["anthropic"] } });

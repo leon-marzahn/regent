@@ -35,6 +35,7 @@ export default {
   authModes: [
     "apikey",
   ],
+  credentialForm: "opendesign-control-key",
   transport: {
     baseUrl: "https://amr-link.open-design.ai/v1/chat/completions",
     validateUrl: "https://amr-link.open-design.ai/v1/models",

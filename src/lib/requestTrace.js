@@ -244,7 +244,8 @@ function compactTokens(t) {
     in: num(t.prompt_tokens) ?? num(t.input_tokens),
     out: num(t.completion_tokens) ?? num(t.output_tokens),
     cached,
-    cacheWrite: num(t.cache_creation_input_tokens) ?? num(openaiCacheWriteTokens(t.prompt_tokens_details)),
+    cacheWrite:
+      num(t.cache_creation_input_tokens) ?? num(openaiCacheWriteTokens(t.prompt_tokens_details)),
     reasoning: num(t.reasoning_tokens) ?? num(t.completion_tokens_details?.reasoning_tokens),
     credits: num(t.credits),
     costUsd: num(t.cost_usd),
