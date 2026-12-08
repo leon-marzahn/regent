@@ -46,13 +46,16 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
     transport.fetch = fetchMock;
 
     const { refreshKiroToken } = await import("../../open-sse/services/tokenRefresh.js");
-    const result = await refreshKiroToken("old-refresh-token", {
-      authMethod: "external_idp",
-      clientId: TEST_CLIENT_ID,
-      tokenEndpoint: "https://login.microsoftonline.com/tenant-id/oauth2/v2.0/token",
-      scope: TEST_SCOPE,
-      profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/ABC",
-      region: "us-east-1",
+    const result = await refreshKiroToken({
+      refreshToken: "old-refresh-token",
+      providerSpecificData: {
+        authMethod: "external_idp",
+        clientId: TEST_CLIENT_ID,
+        tokenEndpoint: "https://login.microsoftonline.com/tenant-id/oauth2/v2.0/token",
+        scope: TEST_SCOPE,
+        profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/ABC",
+        region: "us-east-1",
+      },
     });
 
     expect(result).toMatchObject({
@@ -92,11 +95,14 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
     global.fetch = fetchMock;
     transport.fetch = fetchMock;
 
-    const result = await refreshKiroToken("old-refresh-token", {
-      authMethod: "external_idp",
-      clientId: "client-id",
-      tokenEndpoint: "https://evil.example.com/token",
-      scope: "offline_access",
+    const result = await refreshKiroToken({
+      refreshToken: "old-refresh-token",
+      providerSpecificData: {
+        authMethod: "external_idp",
+        clientId: "client-id",
+        tokenEndpoint: "https://evil.example.com/token",
+        scope: "offline_access",
+      },
     });
 
     expect(result).toBeNull();
@@ -140,9 +146,12 @@ describe("Kiro external_idp (CLIProxyAPI) import and refresh", () => {
     }));
 
     const { getKiroUsage } = await import("../../open-sse/services/usage/kiro.js");
-    const result = await getKiroUsage("microsoft-access-token", {
-      authMethod: "external_idp",
-      profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/ABC",
+    const result = await getKiroUsage({
+      accessToken: "microsoft-access-token",
+      providerSpecificData: {
+        authMethod: "external_idp",
+        profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/ABC",
+      },
     });
 
     expect(result.plan).toBe("Kiro Enterprise");

@@ -83,6 +83,7 @@ const LIVE_MODEL_RESOLVERS = {
   opencode: resolveOpencodeFreeModels,
   kiro: async (conn) => {
     const result = await resolveKiroModels({
+      connectionId: conn.id,
       accessToken: conn.accessToken,
       refreshToken: conn.refreshToken,
       providerSpecificData: conn.providerSpecificData || {}

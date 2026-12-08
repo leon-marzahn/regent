@@ -144,7 +144,7 @@ const REFRESH_HANDLERS = {
   codex: (c, log) => refreshCodexToken(c.refreshToken, log),
   iflow: (c, log) => refreshIflowToken(c.refreshToken, log),
   github: (c, log) => refreshGitHubToken(c.refreshToken, log),
-  kiro: (c, log) => refreshKiroToken(c.refreshToken, c.providerSpecificData, log),
+  kiro: (c, log) => refreshKiroToken(c, log),
   xai: (c, log) => refreshXaiToken(c.refreshToken, log),
   // Grok CLI shares xAI OAuth client + token endpoint (device-code tokens refresh the same way)
   "grok-cli": (c, log) => refreshXaiToken(c.refreshToken, log),
@@ -255,7 +255,9 @@ export async function getAllAccessTokens(userInfo, log) {
     for (const connection of userInfo.connections) {
       if (connection.isActive && connection.provider) {
         const token = await getAccessToken(connection.provider, {
-          refreshToken: connection.refreshToken
+          connectionId: connection.id,
+          refreshToken: connection.refreshToken,
+          providerSpecificData: connection.providerSpecificData,
         }, log);
 
         if (token) {

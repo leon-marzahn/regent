@@ -234,11 +234,7 @@ export async function resolveKiroModels(credentials, options = {}) {
   } catch (err) {
     if (err && err.status === 401 && credentials.refreshToken) {
       options.log?.info?.("KIRO_MODELS", "Got 401 from Kiro; refreshing token");
-      const refreshed = await refreshKiroToken(
-        credentials.refreshToken,
-        credentials.providerSpecificData,
-        options.log
-      );
+      const refreshed = await refreshKiroToken(credentials, options.log);
       if (refreshed?.accessToken) {
         const next = { ...credentials, ...refreshed };
         if (typeof options.onCredentialsRefreshed === "function") {

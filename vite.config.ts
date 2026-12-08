@@ -246,6 +246,7 @@ export default defineConfig({
       "!/tests/unit",
       "/tests/unit/*",
       "!/tests/unit/providers-live-stream.test.js",
+      "!/tests/unit/kiro-identity.test.js",
       "!/tests/unit/tls-impersonation.test.js",
       "!/tests/unit/request-detail-client-request.test.js",
       "!/tests/unit/request-detail-client-body.test.js",

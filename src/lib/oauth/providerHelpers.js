@@ -52,7 +52,8 @@ function extractEmailFromAccessToken(accessToken) {
   return payload.email || payload.preferred_username || payload.sub || undefined;
 }
 
-export async function fetchKiroProfileArn(accessToken) {
+export async function fetchKiroProfileArn(credentials) {
+  const accessToken = credentials?.accessToken;
   if (!accessToken) return null;
   try {
     const response = await fetch("https://codewhisperer.us-east-1.amazonaws.com/ListAvailableProfiles", {
@@ -61,7 +62,7 @@ export async function fetchKiroProfileArn(accessToken) {
         "Content-Type": "application/json",
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
-        ...buildKiroIdentityHeaders({ accessToken }),
+        ...buildKiroIdentityHeaders(credentials),
       },
       body: JSON.stringify({ maxResults: 10 }),
     });

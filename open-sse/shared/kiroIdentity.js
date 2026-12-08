@@ -8,25 +8,20 @@ import {
   KIRO_SDK_CLIENTS,
 } from "../config/kiroClient.js";
 
-/**
- * The User-Agent pair the Kiro IDE sends, shared by every Kiro / Amazon Q call so
- * no caller can fall below Kiro's client-version gate on its own (#5613).
- *
- * The machine id is a sha256 of the account's most stable identifier: a rotating
- * access token keeps the same id, and no raw credential reaches the header.
- *
- * @param {object} [credentials] { accessToken, refreshToken, apiKey, providerSpecificData }
- * @param {"streaming"|"runtime"} [client] AWS SDK client the call belongs to
- */
-export function buildKiroIdentityHeaders(credentials, client = "runtime") {
+export function deriveKiroMachineId(credentials) {
   const seed =
     credentials?.providerSpecificData?.clientId
-    || credentials?.refreshToken
+    || credentials?.connectionId
     || credentials?.providerSpecificData?.profileArn
+    || credentials?.refreshToken
     || credentials?.apiKey
     || credentials?.accessToken
     || "kiro-anonymous";
-  const machineId = createHash("sha256").update(String(seed)).digest("hex");
+  return createHash("sha256").update(String(seed)).digest("hex");
+}
+
+export function buildKiroIdentityHeaders(credentials, client = "runtime") {
+  const machineId = deriveKiroMachineId(credentials);
   const { api, metrics } = KIRO_SDK_CLIENTS[client] || KIRO_SDK_CLIENTS.runtime;
   const identity = `KiroIDE-${KIRO_IDE_VERSION}-${machineId}`;
 

@@ -28,7 +28,10 @@ describe("Kiro region host validation", { timeout: 20_000 }, () => {
     vi.doMock("../../open-sse/utils/proxyFetch.js", () => ({ proxyAwareFetch }));
 
     const { refreshKiroToken } = await import("../../open-sse/services/tokenRefresh.js");
-    await refreshKiroToken(`refresh-${region}`, { authMethod: "idc", clientId: "cid", clientSecret: "secret", region });
+    await refreshKiroToken({
+      refreshToken: `refresh-${region}`,
+      providerSpecificData: { authMethod: "idc", clientId: "cid", clientSecret: "secret", region },
+    });
 
     expect(proxyAwareFetch).toHaveBeenCalledTimes(1);
     const url = new URL(proxyAwareFetch.mock.calls[0][0]);
@@ -40,7 +43,10 @@ describe("Kiro region host validation", { timeout: 20_000 }, () => {
     vi.doMock("../../open-sse/utils/proxyFetch.js", () => ({ proxyAwareFetch }));
 
     const { refreshKiroToken } = await import("../../open-sse/services/tokenRefresh.js");
-    await refreshKiroToken("refresh-eu", { authMethod: "idc", clientId: "cid", clientSecret: "secret", region: "eu-west-1" });
+    await refreshKiroToken({
+      refreshToken: "refresh-eu",
+      providerSpecificData: { authMethod: "idc", clientId: "cid", clientSecret: "secret", region: "eu-west-1" },
+    });
 
     expect(new URL(proxyAwareFetch.mock.calls[0][0]).hostname).toBe("oidc.eu-west-1.amazonaws.com");
   });

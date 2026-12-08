@@ -332,7 +332,7 @@ async function refreshOAuthToken(connection) {
       }
       const response = await fetch(KIRO_CONFIG.socialRefreshUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...buildKiroIdentityHeaders({ refreshToken }) },
+        headers: { "Content-Type": "application/json", ...buildKiroIdentityHeaders({ ...connection, connectionId: connection.id }) },
         body: JSON.stringify({ refreshToken }),
       });
       if (!response.ok) return null;

@@ -55,8 +55,8 @@ export const refreshGitHubToken = (refreshToken) =>
 export const refreshCopilotToken = (githubAccessToken) =>
   _refreshCopilotToken(githubAccessToken, log);
 
-export const refreshKiroToken = (refreshToken, providerSpecificData) =>
-  _refreshKiroToken(refreshToken, providerSpecificData, log);
+export const refreshKiroToken = (credentials) =>
+  _refreshKiroToken(credentials, log);
 
 export const refreshNousToken = (refreshToken) =>
   _refreshNousToken(refreshToken, log);
