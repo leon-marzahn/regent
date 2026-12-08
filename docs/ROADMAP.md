@@ -24,9 +24,9 @@ Expand `/customer` so key holders can manage their own access without waiting on
 - Build on the existing per-key usage, spend, and budget view.
 - Add self-service API key rotation so a key holder can roll a compromised or aging key on their own while preserving their plan, budget, and usage history.
 
-## 4. Backup, restore, and upgrade notes
+## 4. Backup, restore, and upgrade notes (done)
 
 Make running Regent long-term boring and recoverable:
 
-- Clear, tested backup and restore procedures covering the SQLite database together with `credentials.key` / `CREDENTIALS_KEY`.
-- Practical upgrade notes covering migrations, floating Docker tags, and safe rollbacks between releases.
+- `regent backup` and `regent restore`, and Settings → Backup, cover the SQLite database together with `credentials.key`.
+- Upgrade steps in [`docs/UPDATES.md`](UPDATES.md), and an upgrade-notes section on each release.
