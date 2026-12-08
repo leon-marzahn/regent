@@ -285,6 +285,7 @@ export default defineConfig({
       "!/tests/unit/credentials-encryption.test.js",
       "!/tests/unit/mitm-port-owner.test.js",
       "!/tests/unit/dockerfile-mitm-copy.test.js",
+      "!/tests/unit/docker-compose-config.test.js",
       "!/tests/unit/release-backport.test.js",
       "!/tests/unit/changelog-section.test.js",
       "!/tests/unit/openrouter-extra-fields.test.js",
