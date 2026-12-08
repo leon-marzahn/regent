@@ -68,6 +68,38 @@ describe("unrestricted passthrough", () => {
     const list = [{ id: "a" }];
     expect(await engine.filterModelsListForKey(null, list)).toBe(list);
     expect(await engine.filterAdapterModels(null, ["a", "b"], ["a"])).toEqual(["a", "b"]);
+    const body = { model: "openrouter/gpt-4o", models: ["other"], route: "fallback", plugins: [{ id: "web" }] };
+    expect(engine.stripRestrictedKeyFields(null, body)).toBe(body);
+  });
+});
+
+describe("stripRestrictedKeyFields", () => {
+  it("strips models, route and plugins for a restricted key without mutating input", async () => {
+    const ctx = await ctxFor("sk-b");
+    const input = {
+      model: "openrouter/openai/gpt-4o",
+      messages: [{ role: "user", content: "hi" }],
+      models: ["anthropic/claude-sonnet-4"],
+      route: "fallback",
+      plugins: [{ id: "web" }],
+      provider: { only: ["openai"] },
+      transforms: ["middle-out"],
+    };
+    const out = engine.stripRestrictedKeyFields(ctx, input);
+    expect(out).not.toBe(input);
+    expect(out).not.toHaveProperty("models");
+    expect(out).not.toHaveProperty("route");
+    expect(out).not.toHaveProperty("plugins");
+    expect(out.provider).toEqual({ only: ["openai"] });
+    expect(out.transforms).toEqual(["middle-out"]);
+    expect(input.models).toEqual(["anthropic/claude-sonnet-4"]);
+  });
+
+  it("returns the same body reference when no override fields are present", async () => {
+    const ctx = await ctxFor("sk-b");
+    const clean = { model: "openrouter/openai/gpt-4o", provider: { only: ["openai"] } };
+    expect(engine.stripRestrictedKeyFields(ctx, clean)).toBe(clean);
+    expect(engine.stripRestrictedKeyFields(ctx, null)).toBeNull();
   });
 });
 

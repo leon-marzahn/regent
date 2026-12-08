@@ -32,6 +32,7 @@ vi.mock("../../src/sse/services/model.js", () => ({
 vi.mock("../../src/sse/services/keyAccess.js", () => ({
   getKeyAccessContext: vi.fn(async () => null),
   enforceKeyAccess: vi.fn(async () => null),
+  stripRestrictedKeyFields: vi.fn((_ctx, body) => body),
   filterAdapterModels: vi.fn(async (_ctx, models) => models),
   extractClientApiKey: vi.fn(() => null),
 }));
