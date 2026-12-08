@@ -1,0 +1,31 @@
+# Roadmap
+
+Current priorities for Elizabeth's Proxy (`regent`), in the order we are working through them. Priorities may shift based on feedback; no dates are promised.
+
+## 1. Try it in 5 minutes
+
+Make the path from first install to first routed request fast and predictable:
+
+- A clean, low-friction setup flow with sensible defaults for Docker and source installs.
+- Clearer first-run guidance from starting the server to connecting a provider and pointing your first AI tool at `/v1`.
+
+## 2. Trust
+
+Make the security posture and sharing boundaries explicit before anyone hands out a key:
+
+- Clear, code-backed security documentation ([`docs/SECURITY.md`](SECURITY.md)) covering encryption at rest, SSRF protection, key isolation, what Regent never sends, and provider-terms guidance.
+- Tightening any rough edges uncovered while auditing the sharing and exposure paths.
+
+## 3. Key-holder self-service rotation and usage view
+
+Expand `/customer` so key holders can manage their own access without waiting on the operator:
+
+- Build on the existing per-key usage, spend, and budget view.
+- Add self-service API key rotation so a key holder can roll a compromised or aging key on their own while preserving their plan, budget, and usage history.
+
+## 4. Backup, restore, and upgrade notes
+
+Make running Regent long-term boring and recoverable:
+
+- Clear, tested backup and restore procedures covering the SQLite database together with `credentials.key` / `CREDENTIALS_KEY`.
+- Practical upgrade notes covering migrations, floating Docker tags, and safe rollbacks between releases.
