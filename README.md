@@ -3,7 +3,7 @@
 
   # Elizabeth's Proxy
 
-  One local, OpenAI-compatible endpoint that routes your AI tools across 40+ providers and all your accounts, with fallback when one runs dry.
+  Share your AI subscriptions and keys safely: one OpenAI-compatible endpoint, a key per person with spend caps and usage, and fallback across 40+ providers and accounts.
 </div>
 
 <picture>
@@ -11,26 +11,75 @@
   <img alt="Providers overview: live providers, healthy accounts and failures at a glance" src="docs/images/readme/hero-light.webp">
 </picture>
 
-Point Claude Code, Codex, Cursor, Cline, OpenCode or any OpenAI-compatible client at `http://localhost:20128/v1`. For every request, Elizabeth's Proxy picks a provider and account, translates between API formats, falls back when something fails, and records what happened. You can also hand out API keys to other people, price their usage and cap their spend.
+**Share access without handing out raw provider keys.** Run one self-hosted gateway and give each teammate or customer their own Regent API key, with spend caps, price plans, model allow-lists, and an isolated usage view — while keeping your upstream credentials encrypted on your machine. For your own tools (Claude Code, Codex, Cursor, Cline, OpenCode, or any OpenAI-compatible client), point everything at `http://localhost:20128/v1` and let Elizabeth's Proxy translate formats and fall back across accounts when one hits a rate limit.
 
-The command, package, data folder and Docker image are called `regent`.
+- **Small teams and resellers:** hand each teammate or customer their own key with budgets, markup plans, and a record of what it spent. Customer keys are for API-key access; subscription accounts are for sharing within your own team where provider terms permit ([`docs/SECURITY.md`](docs/SECURITY.md)).
+- **Solo power users:** one endpoint for all your AI tools, falling back to another account or provider when one hits a rate limit or an expired token.
 
-## Quick start
+Elizabeth's Proxy (`regent` for the command, package, data folder, and Docker image) is a fork of [9Router](https://github.com/decolua/9router) that pulls in upstream updates. Data stays local on your machine; nothing is reachable from outside unless you expose the port or open a tunnel.
 
-### Docker
+## Quick start (5 minutes)
+
+### 1. Start Regent with Docker
 
 ```bash
-docker run -d --name regent -p 20128:20128 \
+docker run -d --name regent -p 127.0.0.1:20128:20128 \
   -e INITIAL_PASSWORD='pick-a-real-password' \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
   -v regent-data:/app/data \
   ghcr.io/leon-marzahn/regent:102
 ```
 
-Open <http://localhost:20128/dashboard>, sign in, add a provider. The API is at `http://localhost:20128/v1`.
+This binds to localhost only (change `127.0.0.1:20128:20128` to `20128:20128` if you intentionally want LAN access, or use a tunnel from **Endpoint & Key**). Wait a few seconds for startup (`curl http://localhost:20128/api/health` returns `200`).
 
 > [!IMPORTANT]
-> Provider credentials are encrypted at rest. On first start the key is generated into the data folder as `credentials.key`. **Back it up together with the database**: without it the stored credentials can't be read. To manage the key yourself, set `CREDENTIALS_KEY` (32 bytes, e.g. `openssl rand -base64 32`) instead.
+> Provider credentials are encrypted at rest. On first start the key is generated into the data folder as `credentials.key`. **Back it up together with the database**: without it the stored credentials can't be read. To manage the key yourself, pass `-e CREDENTIALS_KEY="$(openssl rand -base64 32)"` instead.
+
+### 2. Sign in to the dashboard
+
+Open <http://localhost:20128/dashboard>, enter the `INITIAL_PASSWORD` you set above, and click **Login**. You land on **Endpoint**.
+
+### 3. Add one provider
+
+1. Open **Providers** in the sidebar.
+2. **Built-in provider:** click **Connect another provider** (or switch the list toggle to **All**), select a provider such as **OpenAI** or **Anthropic**, click **Add API key** (or **Sign in to connect** for an OAuth account), paste your credential, and save.
+3. **Custom or local upstream:** click **OpenAI-compatible** (or **Anthropic-compatible**), enter a **Name**, **Base URL** (for example `http://host.docker.internal:11434/v1`), and **API key**, then click **Create endpoint**.
+
+### 4. Create an API key
+
+1. Open **Endpoint & Key** in the sidebar.
+2. In the **Keys** section, click **New key**.
+3. Enter a name (for example `My laptop`), click **Create key**, and copy the key using its copy button.
+
+### 5. Send your first request
+
+Replace `<your-regent-key>` and `<provider>/<model>` (for example `openai/gpt-4o-mini` or `anthropic/claude-sonnet-4-5`, or `<prefix>/<model>` for a custom endpoint):
+
+```bash
+curl http://localhost:20128/v1/chat/completions \
+  -H "Authorization: Bearer <your-regent-key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "openai/gpt-4o-mini",
+    "messages": [{"role": "user", "content": "Say hello in one sentence."}]
+  }'
+```
+
+Your request is routed to the connected provider and appears immediately under **Usage** in the dashboard.
+
+### Other ways to run
+
+- **Docker Compose:** set `INITIAL_PASSWORD` and `JWT_SECRET` in `.env` (or your shell) and run `docker compose up -d` using [`docker-compose.yml`](docker-compose.yml). Full Docker guide: [`DOCKER.md`](DOCKER.md).
+- **From source:** needs Node (version in `.node-version`) to run and [Bun](https://bun.sh) 1.3+ to install.
+
+```bash
+cp .env.example .env          # set INITIAL_PASSWORD, JWT_SECRET and DATA_DIR
+bun install
+bun run build
+PORT=20128 bun run start      # dashboard: http://localhost:20128/dashboard
+```
+
+For development: `PORT=20128 NEXT_PUBLIC_BASE_URL=http://localhost:20128 bun run dev`.
 
 Images are multi-arch (amd64, arm64). Tags follow [epoch semver](https://antfu.me/posts/epoch-semver):
 
@@ -42,19 +91,6 @@ Images are multi-arch (amd64, arm64). Tags follow [epoch semver](https://antfu.m
 | `latest` | newest stable release, including new majors |
 
 Older majors keep getting fixes for a while: backports are released from `support/v<major>` branches and move that major's tags, never `latest`. More in [`docs/UPDATES.md`](docs/UPDATES.md).
-
-### From source
-
-Needs Node (version in `.node-version`) to run and [Bun](https://bun.sh) 1.3+ to install.
-
-```bash
-cp .env.example .env          # set INITIAL_PASSWORD, JWT_SECRET and DATA_DIR
-bun install
-bun run build
-PORT=20128 bun run start      # dashboard: http://localhost:20128/dashboard
-```
-
-For development: `PORT=20128 NEXT_PUBLIC_BASE_URL=http://localhost:20128 bun run dev`.
 
 ### Configuration
 
@@ -77,19 +113,33 @@ The `regent` CLI launcher (tray icon, auto-start) lives in [`cli/`](cli/) and is
 
 Open **CLI Tools** in the dashboard, pick a tool, choose an endpoint, API key and models, and click **Apply**. It writes the tool's own config file and keeps a backup, so **Reset** puts it back. Tools it can't write to get a paste-ready **Manual Config**.
 
+Step-by-step setup guides for each supported client tool are in [`docs/clients/`](docs/clients/README.md).
+
 <img alt="CLI Tools: Claude Code connect panel" src="docs/images/readme/cli-tools.webp" width="720">
 
 Anything else: use base URL `http://localhost:20128/v1` and a key from **Endpoint**. Models are addressed as `provider/model` (for example `anthropic/claude-sonnet-4-5`) or by a combo name.
 
 ## What it does
 
-### Routing
+### Keys, pricing and budgets
 
+- **Per-person API keys and allow-lists.** Issue a separate key per teammate, customer, or tool, pause or revoke it anytime, and optionally restrict it to specific models or combos.
+- **Price plans per key.** Charge each key by a plan: a markup over upstream cost, an optional minimum per request, and custom per-model rates. Usage records both what you pay (cost) and what the key is charged.
+- **Budgets and hard stops.** Per key (on what it's charged) and global (on what you pay), per day or month: spend, token and request limits, warnings at chosen percentages, and an optional hard stop that refuses requests once a limit is reached. Alerts go out by email over SMTP or Resend, to you and optionally to the key's holder.
+
+  <img alt="API key card with its price plan and budget meter" src="docs/images/readme/key-billing.webp" width="320">
+
+- **Isolated customer view.** At `/customer`, a key holder enters their key to see their own spend, budget, daily chart and recent requests. It shows the model name they asked for, never the provider, account, your cost, or another key's data. Off unless you turn it on in **Settings**, and can be blocked per key.
+
+  <img alt="Customer view of one key's spend and budget" src="docs/images/readme/customer-view.webp" width="720">
+
+### Routing and fallback
+
+- **Multi-account fallback.** Several accounts per provider rotate; one that hits a limit cools down per model and the next takes over. A conversation sticks to the same account while it can, so the provider's prompt cache keeps getting hits.
 - **Combos.** Name a list of models and send that name as the model. Steps run in order, take turns, run per chat, or are all asked at once. After a fallback a combo can stay on the step that worked or go back up. Resting steps are skipped without a request.
 
   <img alt="Combo with four steps and its routing options" src="docs/images/readme/combos.webp" width="720">
 
-- **Multi-account fallback.** Several accounts per provider rotate; one that hits a limit cools down per model and the next takes over. A conversation sticks to the same account while it can, so the provider's prompt cache keeps getting hits.
 - **Format translation.** Clients speak OpenAI Chat, OpenAI Responses, Anthropic Messages or Gemini; the proxy translates to whatever the upstream speaks (including Kiro, Cursor, Vertex, Ollama and others), streaming included.
 - **OAuth and API keys.** Sign in with subscription accounts via OAuth or paste API keys; tokens refresh on their own. Free, no-auth providers work out of the box.
 - **Media providers.** Speech, transcription, embeddings, image, video and music generation, web search and fetch, each with its own providers and combos.
@@ -116,17 +166,6 @@ Anything else: use base URL `http://localhost:20128/v1` and a key from **Endpoin
 
 - **Playground.** Chat with a connected model from the dashboard to try it out.
 
-### Keys, pricing and budgets
-
-- **Price plans per key.** Each key is charged by a plan: a markup over upstream cost, an optional minimum per request, and custom per-model rates. Usage records both what you pay (cost) and what the key is charged.
-- **Budgets.** Per key (on what it's charged) and global (on what you pay), per day or month: spend, token and request limits, warnings at chosen percentages, and an optional hard stop that refuses requests once a limit is reached. Alerts go out by email over SMTP or Resend, to you and optionally to the key's holder.
-
-  <img alt="API key card with its price plan and budget meter" src="docs/images/readme/key-billing.webp" width="320">
-
-- **Customer view.** At `/customer`, a key holder enters their key to see their own spend, budget, daily chart and recent requests. It shows the model name they asked for, never the provider, account or your cost. Off unless you turn it on in **Settings**, and can be blocked per key.
-
-  <img alt="Customer view of one key's spend and budget" src="docs/images/readme/customer-view.webp" width="720">
-
 ### Reaching it
 
 - **Endpoint.** API keys for your clients, a "every request needs a key" switch, and optional Cloudflare or Tailscale tunnels. Tunnels stay locked until login, a changed password and API keys are all on.
@@ -151,7 +190,9 @@ Full details (encryption at rest, SSRF guard, key isolation, outbound traffic an
 
 ## Docs
 
+- [`docs/clients/`](docs/clients/README.md): per-tool setup guides (Claude Code, Codex, Cursor, Cline, OpenCode and more).
 - [`docs/SECURITY.md`](docs/SECURITY.md): encryption at rest, SSRF guard, key isolation, outbound traffic and provider terms.
+- [`DOCKER.md`](DOCKER.md): Docker and Docker Compose setup, volumes, and image publishing.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): current priorities.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): request lifecycle, fallback, OAuth and token refresh, data model.
 - [`docs/DESIGN.md`](docs/DESIGN.md): the dashboard's design system.
@@ -161,7 +202,7 @@ Full details (encryption at rest, SSRF guard, key isolation, outbound traffic an
 
 ## Credits
 
-Elizabeth's Proxy started as a fork of [9Router](https://github.com/decolua/9router) by decolua and contributors, and is now developed independently. Installs from before the rename are moved over from `~/.9router` on first start. It builds on [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), [RTK](https://github.com/rtk-ai/rtk), [Caveman](https://github.com/JuliusBrussee/caveman) and [Ponytail](https://github.com/DietrichGebert/ponytail).
+Elizabeth's Proxy is a fork of [9Router](https://github.com/decolua/9router) by decolua and contributors and pulls in upstream updates. Installs from before the rename are moved over from `~/.9router` on first start. It builds on [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), [RTK](https://github.com/rtk-ai/rtk), [Caveman](https://github.com/JuliusBrussee/caveman) and [Ponytail](https://github.com/DietrichGebert/ponytail).
 
 ## License
 

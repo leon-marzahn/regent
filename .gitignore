@@ -52,9 +52,11 @@ source/*
 .cursor/*
 docs/*
 !docs/ARCHITECTURE.md
+!docs/DEMO.md
 !docs/ROADMAP.md
 !docs/SECURITY.md
 !docs/UPDATES.md
+!docs/clients/
 !docs/images/
 test/*
 open-sse/test/*

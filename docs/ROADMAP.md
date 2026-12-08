@@ -2,12 +2,13 @@
 
 Current priorities for Elizabeth's Proxy (`regent`), in the order we are working through them. Priorities may shift based on feedback; no dates are promised.
 
-## 1. Try it in 5 minutes
+## 1. Try it in 5 minutes (done)
 
-Make the path from first install to first routed request fast and predictable:
+The path from first install to first routed request is fast and predictable:
 
-- A clean, low-friction setup flow with sensible defaults for Docker and source installs.
-- Clearer first-run guidance from starting the server to connecting a provider and pointing your first AI tool at `/v1`.
+- A README and quick start built around key sharing, with Docker and source installs.
+- A page per client tool in [`docs/clients/`](clients/README.md).
+- A seeded, read-only demo mode ([`docs/DEMO.md`](DEMO.md)).
 
 ## 2. Trust
 
