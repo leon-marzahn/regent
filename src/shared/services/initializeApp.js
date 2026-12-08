@@ -16,6 +16,7 @@ import {
 import { getMitmStatus, startMitm, loadEncryptedPassword, initDbHooks, restoreToolDNS, removeAllDNSEntriesSync } from "@/mitm/manager";
 import { syncToJson as syncMitmAliasCache } from "@/lib/mitmAliasCache";
 import { killAllBridges } from "@/lib/mcp/stdioSseBridge";
+import { isDemoMode } from "@/lib/demo/mode.js";
 
 // Inject correct paths and DB hooks into manager.js (CJS) from ESM context
 (function bootstrapMitm() {
@@ -80,6 +81,7 @@ export async function initializeApp() {
 }
 
 async function runHeavyStartup() {
+  if (isDemoMode()) return;
   await cleanupProviderConnections();
   const settings = await getSettings();
 

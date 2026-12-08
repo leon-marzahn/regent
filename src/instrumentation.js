@@ -8,6 +8,13 @@ export async function register() {
     const { installCatalogSource } = await import("open-sse/providers/catalogOverride.js");
     await installCatalogSource();
 
+    const { isDemoMode } = await import("@/lib/demo/mode.js");
+    if (isDemoMode()) {
+      const { ensureDemoDatabase } = await import("@/lib/demo/seed.js");
+      await ensureDemoDatabase();
+      return;
+    }
+
     const { startModelCatalogSync } = await import("@/lib/modelCatalog/sync.js");
     startModelCatalogSync();
   }
