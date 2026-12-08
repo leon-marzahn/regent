@@ -34,6 +34,10 @@ import {
 } from "@/shared/constants/keyAccess.js";
 import { errorResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
+import {
+  OPENROUTER_RESTRICTED_KEY_FIELDS,
+  stripOpenRouterOnlyFields,
+} from "open-sse/config/providerRouting.js";
 import * as log from "../utils/logger.js";
 
 const lower = (s) => String(s).toLowerCase();
@@ -115,6 +119,16 @@ export async function enforceKeyAccess(ctx, requested) {
     ? sets.combos.has(lower(requested))
     : await isModelStringAllowed(ctx, requested);
   return allowed ? null : keyAccessDeniedResponse(ctx, requested);
+}
+
+export function stripRestrictedKeyFields(ctx, body) {
+  if (!ctx) return body;
+  const cleaned = stripOpenRouterOnlyFields(body, OPENROUTER_RESTRICTED_KEY_FIELDS);
+  if (cleaned !== body) {
+    const dropped = OPENROUTER_RESTRICTED_KEY_FIELDS.filter((k) => !(k in cleaned) && k in body);
+    log.info("AUTH", `key-access: key "${ctx.keyName}" stripped [${dropped.join(", ")}]`);
+  }
+  return cleaned;
 }
 
 /**

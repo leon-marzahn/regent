@@ -277,6 +277,7 @@ export default defineConfig({
       "!/tests/unit/release-backport.test.js",
       "!/tests/unit/changelog-section.test.js",
       "!/tests/unit/openrouter-extra-fields.test.js",
+      "!/tests/unit/key-access-openrouter-fields.test.js",
       "!/tests/translator",
       "/tests/translator/*",
       "!/tests/translator/openrouter-extra-fields.test.js",

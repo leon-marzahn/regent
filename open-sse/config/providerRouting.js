@@ -15,12 +15,11 @@ export const PROVIDER_ROUTING_FIELD = "providerRouting";
 export const PROVIDER_ROUTING_BODY_FIELD = "provider";
 export const PROVIDER_ROUTING_LIST_KEYS = ["only", "order", "ignore"];
 export const PROVIDER_ROUTING_MAX_SLUGS = 32;
+export const OPENROUTER_RESTRICTED_KEY_FIELDS = Object.freeze(["models", "route", "plugins"]);
 export const OPENROUTER_ONLY_FIELDS = Object.freeze([
   PROVIDER_ROUTING_BODY_FIELD,
   "transforms",
-  "models",
-  "route",
-  "plugins",
+  ...OPENROUTER_RESTRICTED_KEY_FIELDS,
 ]);
 
 // Upstream slugs as the aggregator lists them: "anthropic", "google-vertex/global",
@@ -157,10 +156,10 @@ export function carryClientProviderRouting(translatedBody, clientBody) {
   return translatedBody;
 }
 
-export function stripOpenRouterOnlyFields(body) {
+export function stripOpenRouterOnlyFields(body, fields = OPENROUTER_ONLY_FIELDS) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return body;
   let copy = null;
-  for (const key of OPENROUTER_ONLY_FIELDS) {
+  for (const key of fields) {
     if (Object.prototype.hasOwnProperty.call(body, key)) {
       copy ??= { ...body };
       delete copy[key];
