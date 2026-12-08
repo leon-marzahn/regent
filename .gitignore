@@ -55,6 +55,7 @@ docs/*
 !docs/ROADMAP.md
 !docs/SECURITY.md
 !docs/UPDATES.md
+!docs/clients/
 !docs/images/
 test/*
 open-sse/test/*
