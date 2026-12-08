@@ -1,4 +1,14 @@
 
+# v102.9.0 (2026-12-08)
+
+## Features
+- **management**: Show Codex quotas in the hub usage sources (#202)
+
+## Fixes
+- **usage**: Send stream usage once when the client asks for include_usage (#200)
+- **usage**: Turn on Volink prompt caching and record its cached and output tokens (#201)
+- **routing**: Strip OpenRouter-only fields before non-OpenRouter upstreams (#203)
+
 # v102.8.0 (2026-12-04)
 
 ## Features
