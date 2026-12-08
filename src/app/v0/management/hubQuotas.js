@@ -2,6 +2,7 @@ export const HUB_PROVIDERS = {
   kiro: "Kiro",
   claude: "Claude",
   antigravity: "Antigravity",
+  codex: "Codex",
 };
 
 export function connectionLabel(connection) {
@@ -82,6 +83,42 @@ function worstQuota(entries) {
   return pickWorstWindow(candidates);
 }
 
+const FAMILY_SLOTS = [
+  { kind: "session", summarySlot: "five_hour", defaultLabel: "Session (5h)", suffix: "(5h)" },
+  { kind: "weekly", summarySlot: "seven_day", defaultLabel: "Weekly (7d)", suffix: "(Weekly)" },
+];
+
+function familyWindows(families) {
+  const windows = [];
+  for (const family of families) {
+    for (const { kind, summarySlot, defaultLabel, suffix } of FAMILY_SLOTS) {
+      const quota = family[kind];
+      const usedPercent = quotaPercentUsed(quota);
+      if (usedPercent === null) continue;
+      const windowLabel = family.label ? `${family.label} ${suffix}` : defaultLabel;
+      windows.push({
+        id: family.id ? `${family.id}-${kind}` : kind,
+        kind,
+        label: windowLabel,
+        usedPercent,
+        resetAt: quota.resetAt ?? null,
+        summarySlot: family.summarize ? summarySlot : null,
+        limitName: family.label ? windowLabel : null,
+      });
+    }
+  }
+  return windows;
+}
+
+function unavailableQuotaError(name, usage) {
+  const quotas = usage?.quotas || {};
+  return (
+    usage?.error ||
+    usage?.message ||
+    `${name} usage unavailable (quotas: ${Object.keys(quotas).join(", ") || "none"})`
+  );
+}
+
 function normalizeKiroQuotas(usage) {
   const quotas = usage?.quotas || {};
   const quota =
@@ -104,10 +141,7 @@ function normalizeKiroQuotas(usage) {
               limitName: null,
             },
           ],
-    unavailableError:
-      usage?.error ||
-      usage?.message ||
-      `Kiro usage unavailable (quotas: ${Object.keys(quotas).join(", ") || "none"})`,
+    unavailableError: unavailableQuotaError("Kiro", usage),
   };
 }
 
@@ -187,6 +221,7 @@ function normalizeAntigravityQuotas(usage) {
     {
       id: "gemini",
       label: "Gemini",
+      summarize: true,
       session:
         quotas.gemini_session ||
         pickFallback(
@@ -198,6 +233,7 @@ function normalizeAntigravityQuotas(usage) {
     {
       id: "gemini-argon",
       label: "Gemini 4 Argon",
+      summarize: true,
       session:
         quotas.gemini_argon_session ||
         (!quotas.gemini_argon_weekly
@@ -208,6 +244,7 @@ function normalizeAntigravityQuotas(usage) {
     {
       id: "claude-gpt",
       label: "Claude & GPT",
+      summarize: true,
       session:
         quotas.claude_gpt_session ||
         pickFallback((key) => key.startsWith("claude-"), quotas.claude_gpt_weekly),
@@ -227,44 +264,31 @@ function normalizeAntigravityQuotas(usage) {
     if (duplicate) families[1].session = null;
   }
 
-  const windows = [];
-  for (const { id, label, session, weekly } of families) {
-    if (session) {
-      const usedPercent = quotaPercentUsed(session);
-      if (usedPercent !== null) {
-        windows.push({
-          id: `${id}-session`,
-          kind: "session",
-          label: `${label} (5h)`,
-          usedPercent,
-          resetAt: session.resetAt ?? null,
-          summarySlot: "five_hour",
-          limitName: `${label} (5h)`,
-        });
-      }
-    }
-    if (weekly) {
-      const usedPercent = quotaPercentUsed(weekly);
-      if (usedPercent !== null) {
-        windows.push({
-          id: `${id}-weekly`,
-          kind: "weekly",
-          label: `${label} (Weekly)`,
-          usedPercent,
-          resetAt: weekly.resetAt ?? null,
-          summarySlot: "seven_day",
-          limitName: `${label} (Weekly)`,
-        });
-      }
-    }
-  }
+  return {
+    windows: familyWindows(families),
+    unavailableError: unavailableQuotaError("Antigravity", usage),
+  };
+}
+
+const CODEX_FAMILIES = [
+  { prefix: "", label: null, summarize: true },
+  { prefix: "review", label: "Review", summarize: false },
+  { prefix: "spark", label: "Spark", summarize: false },
+];
+
+function normalizeCodexQuotas(usage) {
+  const quotas = usage?.quotas || {};
+  const families = CODEX_FAMILIES.map(({ prefix, label, summarize }) => ({
+    id: prefix,
+    label,
+    summarize,
+    session: quotas[prefix ? `${prefix}_session` : "session"],
+    weekly: quotas[prefix ? `${prefix}_weekly` : "weekly"],
+  }));
 
   return {
-    windows,
-    unavailableError:
-      usage?.error ||
-      usage?.message ||
-      `Antigravity usage unavailable (quotas: ${Object.keys(quotas).join(", ") || "none"})`,
+    windows: familyWindows(families),
+    unavailableError: unavailableQuotaError("Codex", usage),
   };
 }
 
@@ -272,6 +296,7 @@ const PROVIDER_NORMALIZERS = {
   kiro: normalizeKiroQuotas,
   claude: normalizeClaudeQuotas,
   antigravity: normalizeAntigravityQuotas,
+  codex: normalizeCodexQuotas,
 };
 
 function toHttpWindow({ id, kind, label, usedPercent, resetAt }) {
