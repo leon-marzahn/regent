@@ -147,8 +147,12 @@ Anything else: use base URL `http://localhost:20128/v1` and a key from **Endpoin
 - **Forwarded headers.** `X-Forwarded-For` is trusted only from a loopback proxy, or from the hosts listed in `TRUSTED_PROXIES`.
 - **Pinned PXPIPE.** The optional PXPIPE install is pinned to one version and hash; a copy that doesn't match is not loaded.
 
+Full details (encryption at rest, SSRF guard, key isolation, outbound traffic and provider terms) are in [`docs/SECURITY.md`](docs/SECURITY.md).
+
 ## Docs
 
+- [`docs/SECURITY.md`](docs/SECURITY.md): encryption at rest, SSRF guard, key isolation, outbound traffic and provider terms.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): current priorities.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): request lifecycle, fallback, OAuth and token refresh, data model.
 - [`docs/DESIGN.md`](docs/DESIGN.md): the dashboard's design system.
 - [`docs/UPDATES.md`](docs/UPDATES.md): update notices, image tags, the redeploy webhook.

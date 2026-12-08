@@ -76,6 +76,10 @@ export default defineConfig({
     ignorePatterns: [
       "/*",
       "!/vite.config.ts",
+      "!/docs",
+      "/docs/*",
+      "!/docs/SECURITY.md",
+      "!/docs/ROADMAP.md",
       "!/scripts",
       "/scripts/*",
       "!/scripts/release.mjs",

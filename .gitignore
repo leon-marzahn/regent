@@ -52,6 +52,8 @@ source/*
 .cursor/*
 docs/*
 !docs/ARCHITECTURE.md
+!docs/ROADMAP.md
+!docs/SECURITY.md
 !docs/UPDATES.md
 !docs/images/
 test/*
