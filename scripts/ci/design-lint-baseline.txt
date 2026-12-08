@@ -14,7 +14,6 @@ raw-control :: src/app/(dashboard)/dashboard/media-providers/workbench/examples/
 raw-control :: src/app/(dashboard)/dashboard/media-providers/workbench/examples/TtsExample.tsx :: 4
 raw-control :: src/app/(dashboard)/dashboard/media-providers/workbench/MediaDetail.tsx :: 1
 raw-control :: src/app/(dashboard)/dashboard/media-providers/workbench/MediaWorkbench.tsx :: 1
-raw-control :: src/app/(dashboard)/dashboard/profile/settings/General.tsx :: 1
 raw-control :: src/app/(dashboard)/dashboard/profile/settings/Sso.tsx :: 2
 raw-control :: src/app/(dashboard)/dashboard/providers/workbench/ProvidersWorkbench.tsx :: 1
 raw-control :: src/app/(dashboard)/dashboard/proxy-pools/workbench/dialogs.tsx :: 1
