@@ -104,6 +104,17 @@ if (args[0] === "connect" || args[0] === "show") {
   return;
 }
 
+if (args[0] === "backup" || args[0] === "restore") {
+  const { run } = require("./src/cli/commands/backup");
+  run(args[0], args.slice(1))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`❌ ${err?.message || err}`);
+      process.exit(1);
+    });
+  return;
+}
+
 // Self-heal SQLite runtime deps (sql.js + better-sqlite3) into ~/.regent/runtime
 // so the server can resolve them via NODE_PATH. Best-effort — sql.js is required,
 // better-sqlite3 is optional. Logs to stderr only on failure.
@@ -187,6 +198,10 @@ Commands:
                       (${APP_NAME} connect http://host:20128)
   show [tool…]        Show each CLI tool's current Elizabeth's Proxy config and models
                       (e.g. ${APP_NAME} show claude)
+  backup [file]       Save a full backup archive (.tar.gz) from the running instance
+                      (e.g. ${APP_NAME} backup regent-backup.tar.gz)
+  restore <file>      Restore a full backup archive into the running instance
+                      (e.g. ${APP_NAME} restore regent-backup.tar.gz)
   xai video --prompt "..." --output video.mp4
                       Generate a Grok Imagine video via the running gateway
                       (see: ${APP_NAME} xai video --help)

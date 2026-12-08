@@ -7,6 +7,7 @@
 //   auto-pruned, non-critical) so a multi-hundred-MB DB backs up as a few MB.
 // - Only the newest KEEP_BACKUPS are kept; older ones are pruned automatically,
 //   except pinned ones (pinnedBackups.js), stored in db/pinned-backups, never pruned.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BACKUPS_DIR, PINNED_BACKUPS_DIR, ensureDirs } from "./paths.js";
@@ -53,14 +54,12 @@ export function backupFile(srcPath, destDir, destName = null) {
 // Lightweight DB backup via ATTACH: create an empty sqlite file, copy every
 // table EXCEPT the excluded ones into it. Avoids duplicating the huge
 // observability log, so the backup stays small regardless of DB size.
-export function backupDbLite(adapter, destDir, destName = "data.sqlite") {
-  const dest = path.join(destDir, destName);
+function copyTables(adapter, dest, excluded) {
   try { fs.rmSync(dest, { force: true }); } catch {}
   const escaped = dest.replace(/'/g, "''");
 
   adapter.exec(`ATTACH DATABASE '${escaped}' AS bak`);
   try {
-    const excluded = new Set(BACKUP_EXCLUDE_TABLES);
     const tables = adapter
       .all(`SELECT name, sql FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`)
       .filter((t) => !excluded.has(t.name));
@@ -77,6 +76,10 @@ export function backupDbLite(adapter, destDir, destName = "data.sqlite") {
     try { adapter.exec("DETACH DATABASE bak"); } catch {}
   }
   return dest;
+}
+
+export function backupDbLite(adapter, destDir, destName = "data.sqlite") {
+  return copyTables(adapter, path.join(destDir, destName), new Set(BACKUP_EXCLUDE_TABLES));
 }
 
 export function pruneOldBackups() {
@@ -106,6 +109,29 @@ export function listBackupDirs({ pinned } = {}) {
     }
   }
   return out;
+}
+
+export function chmodOwnerOnly(filePath, mode = 0o600) {
+  if (process.platform === "win32") return;
+  try {
+    fs.chmodSync(filePath, mode);
+  } catch {}
+}
+
+export function atomicWriteOwnerOnly(targetPath, data) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+  try {
+    fs.writeFileSync(tmpPath, data, { mode: 0o600 });
+    chmodOwnerOnly(tmpPath, 0o600);
+    fs.renameSync(tmpPath, targetPath);
+    chmodOwnerOnly(targetPath, 0o600);
+  } catch (error) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {}
+    throw error;
+  }
 }
 
 /** Owner-only permissions on a backup: the directory 0700, every file 0600 (they hold credentials). */
@@ -162,14 +188,14 @@ const backedUpTables = (adapter, excluded) =>
     .map((t) => t.name)
     .filter((n) => !excluded.has(n));
 
-export function verifyBackup(adapter, dest) {
+function verifyTables(adapter, dest, excluded) {
   if (!fs.existsSync(dest) || fs.statSync(dest).size === 0) throw new Error(`backup file missing: ${dest}`);
   const escaped = dest.replace(/'/g, "''");
   adapter.exec(`ATTACH DATABASE '${escaped}' AS chk`);
   try {
     const liveCols = columnsOf("main");
     const chkCols = columnsOf("chk");
-    checkCopy(adapter, backedUpTables(adapter, new Set(BACKUP_EXCLUDE_TABLES)), {
+    checkCopy(adapter, backedUpTables(adapter, excluded), {
       ref: (t) => `chk.${t}`,
       columnsSql: (t, r) => (r.startsWith("chk.") ? chkCols(t) : liveCols(t)),
       copyScalar: (sql) => {
@@ -180,6 +206,10 @@ export function verifyBackup(adapter, dest) {
   } finally {
     try { adapter.exec("DETACH DATABASE chk"); } catch {}
   }
+}
+
+export function verifyBackup(adapter, dest) {
+  return verifyTables(adapter, dest, new Set(BACKUP_EXCLUDE_TABLES));
 }
 
 function verifySqlJsBackup(adapter, dest) {
@@ -197,13 +227,31 @@ function verifySqlJsBackup(adapter, dest) {
   }
 }
 
-function currentSchemaVersion(adapter) {
+export function currentSchemaVersion(adapter) {
   try {
     const row = adapter.get("SELECT value FROM _meta WHERE key = 'schemaVersion'");
     return parseInt(row?.value ?? "0", 10) || 0;
   } catch {
     return 0; // no _meta yet
   }
+}
+
+export function snapshotAndVerifyDb(
+  adapter,
+  destDir,
+  { mode = "lite", destName = "data.sqlite" } = {},
+) {
+  const dest = path.join(destDir, destName);
+  if (adapter.driver === "sql.js") {
+    // In-memory engine: ATTACH can't reach the disk. Write the whole DB, reopen it to verify.
+    fs.writeFileSync(dest, Buffer.from(adapter.raw.export()), { mode: 0o600 });
+    verifySqlJsBackup(adapter, dest);
+  } else {
+    const excluded = new Set(mode === "full" ? [] : BACKUP_EXCLUDE_TABLES);
+    verifyTables(adapter, copyTables(adapter, dest, excluded), excluded);
+  }
+  chmodOwnerOnly(dest, 0o600);
+  return dest;
 }
 
 /**
@@ -220,14 +268,7 @@ export function requiredBackup(adapter, labels, { heal = false } = {}) {
     dir = makeBackupDir(labels, { schemaVersion });
     const meta = backupMeta({ labels, schemaVersion, appVersion: getAppVersion(), heal });
     fs.writeFileSync(path.join(dir, BACKUP_META_FILE), `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o600 });
-    if (adapter.driver === "sql.js") {
-      // In-memory engine: ATTACH can't reach the disk. Write the whole DB, reopen it to verify.
-      const dest = path.join(dir, "data.sqlite");
-      fs.writeFileSync(dest, Buffer.from(adapter.raw.export()));
-      verifySqlJsBackup(adapter, dest);
-    } else {
-      verifyBackup(adapter, backupDbLite(adapter, dir));
-    }
+    snapshotAndVerifyDb(adapter, dir);
     lockDownBackup(dir);
     return dir;
   } catch (e) {

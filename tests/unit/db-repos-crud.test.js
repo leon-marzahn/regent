@@ -191,20 +191,44 @@ describe("kv-backed repos", () => {
 });
 
 describe("settingsRepo", () => {
-  it("merges updates atomically and keeps webhook secrets out of exports", async () => {
+  it("merges updates atomically, strips legacy cloud keys, and keeps webhook secrets out of exports", async () => {
     const before = await db.getSettings();
     expect(before.requireLogin).toBeDefined();
-    await db.updateSettings({ cloudEnabled: true, cloudUrl: "https://cloud.example", updateWebhookToken: "secret-tok" });
-    await db.updateSettings({ requireLogin: false });
+    adapter.run(
+      `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+      [JSON.stringify({ cloudEnabled: true, cloudUrl: "https://cloud.example", stickyRoundRobinLimit: 6, customKeep: "yes", updateWebhookToken: "secret-tok" })],
+    );
+
+    const loaded = await db.getSettings();
+    expect(loaded).not.toHaveProperty("cloudEnabled");
+    expect(loaded).not.toHaveProperty("cloudUrl");
+    expect(loaded).toMatchObject({ stickyRoundRobinLimit: 6, customKeep: "yes" });
+
+    await db.updateSettings({ cloudEnabled: true, cloudUrl: "https://cloud.example", requireLogin: false });
     const after = await db.getSettings();
-    expect(after).toMatchObject({ cloudEnabled: true, requireLogin: false });
+    expect(after).not.toHaveProperty("cloudEnabled");
+    expect(after).not.toHaveProperty("cloudUrl");
+    expect(after).toMatchObject({ stickyRoundRobinLimit: 6, customKeep: "yes", requireLogin: false });
+
+    const storedRow = JSON.parse(adapter.get(`SELECT data FROM settings WHERE id = 1`).data);
+    expect(storedRow).not.toHaveProperty("cloudEnabled");
+    expect(storedRow).not.toHaveProperty("cloudUrl");
+    expect(storedRow).toMatchObject({ stickyRoundRobinLimit: 6, customKeep: "yes", requireLogin: false });
 
     const repo = await import("@/lib/db/repos/settingsRepo.js");
-    expect(await repo.isCloudEnabled()).toBe(true);
-    expect(await repo.getCloudUrl()).toBe("https://cloud.example");
     const exported = await repo.exportSettings();
     for (const k of repo.NON_EXPORTED_SETTING_KEYS) expect(exported).not.toHaveProperty(k);
-    expect(exported.cloudUrl).toBe("https://cloud.example");
+    expect(exported).not.toHaveProperty("cloudEnabled");
+    expect(exported).not.toHaveProperty("cloudUrl");
+    expect(exported.customKeep).toBe("yes");
+
+    await db.importDb({
+      settings: { cloudEnabled: true, cloudUrl: "https://old.example", customKeep: "imported" },
+    });
+    const afterImport = JSON.parse(adapter.get(`SELECT data FROM settings WHERE id = 1`).data);
+    expect(afterImport).not.toHaveProperty("cloudEnabled");
+    expect(afterImport).not.toHaveProperty("cloudUrl");
+    expect(afterImport.customKeep).toBe("imported");
   });
 });
 

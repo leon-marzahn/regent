@@ -68,8 +68,6 @@ describe("custom-server peer header sanitizing", () => {
     expect(headers["x-forwarded-for"]).toBeUndefined();
   });
 
-  // chat.js snapshots every client header into the request detail. Anything that grants
-  // access must not survive into a record the dashboard renders and cloud sync uploads.
   it.each(["forwarded", "x-forwarded-host", "x-forwarded-proto", "via", "cf-connecting-ip"])(
     "marks via-proxy when a loopback hop sends only %s",
     async (name) => {

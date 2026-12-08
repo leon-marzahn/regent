@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Field, Input, Segmented, Switch, Tag } from "@/ui";
+import { Button, Field, FileButton, Input, Segmented, Switch, Tag } from "@/ui";
 import { ConfirmDialog, Dialog } from "@/ui";
 import LanguageSwitcherJs from "@/shared/components/LanguageSwitcher";
 import { useTheme as useThemeJs } from "@/shared/hooks/useTheme";
@@ -356,93 +356,187 @@ export function RequestLogging({ api }: { api: SettingsApi }) {
   );
 }
 
+type BackupKind = "archive" | "json";
+type BackupAction = { kind: BackupKind; direction: "export" | "import" };
+
+const BACKUP_SPECS: Record<
+  BackupKind,
+  {
+    endpoint: string;
+    accept: string;
+    exportError: string;
+    exportSuccess: string;
+    importError: string;
+    importSuccess: string;
+    confirmMessage: (name: string) => string;
+  }
+> = {
+  archive: {
+    endpoint: "/api/settings/backup",
+    accept: ".tar.gz,.tgz,application/gzip,application/x-gzip",
+    exportError: "Couldn't create the backup",
+    exportSuccess: "Backup downloaded",
+    importError: "Couldn't restore the backup",
+    importSuccess: "Backup restored",
+    confirmMessage: (name) =>
+      `Restoring ${name} replaces the database and credentials key here. Download a backup first if you might want them back.`,
+  },
+  json: {
+    endpoint: "/api/settings/database",
+    accept: ".json,application/json",
+    exportError: "Couldn't create the portable export",
+    exportSuccess: "Portable export downloaded",
+    importError: "Couldn't restore the portable export",
+    importSuccess: "Portable export restored",
+    confirmMessage: (name) =>
+      `Restoring ${name} replaces all providers, accounts, keys, combos and settings here. Download a backup first if you might want them back.`,
+  },
+};
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function filenameFromDisposition(header: string | null) {
+  const match = /filename="([^"]+)"/i.exec(header ?? "");
+  return match?.[1] || "regent-backup.tar.gz";
+}
+
 export function Backup({ api }: { api: SettingsApi }) {
-  const file = useRef<HTMLInputElement>(null);
   const pending = useRef<File | null>(null);
-  const [ask, setAsk] = useState<null | "export" | "import">(null);
+  const [ask, setAsk] = useState<BackupAction | null>(null);
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [restoreConfirm, setRestoreConfirm] = useState<File | null>(null);
+  const [busyAction, setBusyAction] = useState<BackupAction | null>(null);
+  const [restoreConfirm, setRestoreConfirm] = useState<{ file: File; kind: BackupKind } | null>(
+    null,
+  );
 
   const run = async () => {
-    const mode = ask;
+    const action = ask;
     const pw = password;
+    if (!action) return;
+    const spec = BACKUP_SPECS[action.kind];
     setAsk(null);
     setPassword("");
-    setBusy(true);
+    setBusyAction(action);
     try {
-      if (mode === "export") {
-        const res = await fetch("/api/settings/database", { headers: { "x-9r-password": pw } });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Couldn't create the backup");
-        const url = URL.createObjectURL(
-          new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-        );
-        const a = Object.assign(document.createElement("a"), {
-          href: url,
-          download: `regent-backup-${new Date().toISOString().replace(/[.:]/g, "-")}.json`,
-        });
-        a.click();
-        URL.revokeObjectURL(url);
-        notify().success("Backup downloaded");
-      } else if (mode === "import" && pending.current) {
-        let payload: unknown;
-        try {
-          payload = JSON.parse(await pending.current.text());
-        } catch {
-          throw new Error("That file isn't a backup");
+      if (action.direction === "export") {
+        const res = await fetch(spec.endpoint, { headers: { "x-9r-password": pw } });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || spec.exportError);
         }
-        const res = await fetch("/api/settings/database", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...(payload as object), password: pw }),
-        });
+        if (action.kind === "archive") {
+          downloadBlob(
+            await res.blob(),
+            filenameFromDisposition(res.headers.get("content-disposition")),
+          );
+        } else {
+          const data = await res.json().catch(() => ({}));
+          downloadBlob(
+            new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+            `regent-export-${new Date().toISOString().replace(/[.:]/g, "-")}.json`,
+          );
+        }
+        notify().success(spec.exportSuccess);
+      } else if (pending.current) {
+        let init: RequestInit;
+        if (action.kind === "archive") {
+          const form = new FormData();
+          form.append("file", pending.current);
+          form.append("password", pw);
+          init = { method: "POST", body: form };
+        } else {
+          let payload: unknown;
+          try {
+            payload = JSON.parse(await pending.current.text());
+          } catch {
+            throw new Error("That file isn't a portable export");
+          }
+          init = {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...(payload as object), password: pw }),
+          };
+        }
+        const res = await fetch(spec.endpoint, init);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Couldn't restore the backup");
+        if (!res.ok) throw new Error(data.error || spec.importError);
         await api.reload();
-        notify().success("Backup restored");
+        notify().success(spec.importSuccess);
       }
     } catch (e) {
       notify().error((e as Error).message);
     } finally {
       pending.current = null;
-      setBusy(false);
+      setBusyAction(null);
     }
   };
+
+  const isExport = ask?.direction === "export";
+  const busy = busyAction !== null;
+  const isBusy = (kind: BackupKind, direction: "export" | "import") =>
+    busyAction?.kind === kind && busyAction.direction === direction;
 
   return (
     <SettingsSection id="backup" icon="save" title="Backup">
       <SettingRow
-        title="Download a backup"
-        hint="Everything: providers, accounts, keys, combos and settings. It contains your secrets, so keep it safe."
+        title="Download full backup"
+        hint="Complete archive of your database and credentials key (.tar.gz). Contains your secrets, so keep it safe."
       >
         <Button
           size="sm"
           icon="download"
-          loading={busy && ask === null}
-          onClick={() => setAsk("export")}
+          loading={isBusy("archive", "export")}
+          disabled={busy}
+          onClick={() => setAsk({ kind: "archive", direction: "export" })}
         >
           Download
         </Button>
       </SettingRow>
       <SettingRow
-        title="Restore from a backup"
-        hint="Replaces everything here with the file's contents. 9router backups work too."
+        title="Restore full backup"
+        hint="Replaces the database and credentials key from a .tar.gz backup archive."
       >
-        <Button size="sm" icon="upload" onClick={() => file.current?.click()}>
+        <FileButton
+          size="sm"
+          icon="upload"
+          accept={BACKUP_SPECS.archive.accept}
+          loading={isBusy("archive", "import")}
+          disabled={busy}
+          onSelect={(f) => setRestoreConfirm({ file: f, kind: "archive" })}
+        >
           Restore
-        </Button>
-        <input
-          ref={file}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) setRestoreConfirm(f);
-          }}
-        />
+        </FileButton>
+      </SettingRow>
+      <SettingRow
+        title="Portable export"
+        hint="Plain JSON export for moving between instances or restoring a 9router backup. Contains your secrets."
+      >
+        <span className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            icon="download"
+            loading={isBusy("json", "export")}
+            disabled={busy}
+            onClick={() => setAsk({ kind: "json", direction: "export" })}
+          >
+            Export JSON
+          </Button>
+          <FileButton
+            size="sm"
+            icon="upload"
+            accept={BACKUP_SPECS.json.accept}
+            loading={isBusy("json", "import")}
+            disabled={busy}
+            onSelect={(f) => setRestoreConfirm({ file: f, kind: "json" })}
+          >
+            Import JSON
+          </FileButton>
+        </span>
       </SettingRow>
       <SettingRow
         title="Stored in"
@@ -455,13 +549,19 @@ export function Backup({ api }: { api: SettingsApi }) {
         open={!!restoreConfirm}
         onClose={() => setRestoreConfirm(null)}
         title="Replace everything?"
-        message={`Restoring ${restoreConfirm?.name ?? "this file"} replaces all providers, accounts, keys, combos and settings here. Download a backup first if you might want them back.`}
+        message={
+          restoreConfirm
+            ? BACKUP_SPECS[restoreConfirm.kind].confirmMessage(restoreConfirm.file.name)
+            : ""
+        }
         confirmText="Restore"
         confirmIcon="upload"
         onConfirm={() => {
-          pending.current = restoreConfirm;
+          if (!restoreConfirm) return;
+          pending.current = restoreConfirm.file;
+          const kind = restoreConfirm.kind;
           setRestoreConfirm(null);
-          setAsk("import");
+          setAsk({ kind, direction: "import" });
         }}
       />
       <Dialog
@@ -479,11 +579,11 @@ export function Backup({ api }: { api: SettingsApi }) {
             </Button>
             <Button
               variant="primary"
-              icon={ask === "export" ? "download" : "upload"}
+              icon={isExport ? "download" : "upload"}
               disabled={!password}
               onClick={() => void run()}
             >
-              {ask === "export" ? "Download" : "Restore"}
+              {isExport ? "Download" : "Restore"}
             </Button>
           </>
         }

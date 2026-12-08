@@ -1,5 +1,16 @@
 # Updates
 
+## Upgrading
+
+Back up before every update. A restore puts the database and `credentials.key` back together; one without the other leaves stored secrets unreadable.
+
+1. **Back up.** In the dashboard: **Settings → Backup → Download full backup**. With the CLI: `regent backup regent-backup.tar.gz`, which works only on the machine that runs the server, with the same data folder (`-p <port>` if it isn't on 20128). Docker installs use the dashboard. The archive holds your secrets: keep it private.
+2. **Update.** Pull the new image tag, or reinstall the CLI by hand (see below).
+3. **Read the release notes** of the version you move to, on its [GitHub release](https://github.com/leon-marzahn/regent/releases). Releases after v102.9.0 end with an **Upgrade notes** section: the manual steps for that release, or "none". Older releases have none. When you skip versions, read each one in between.
+4. **Check.** Open the dashboard, look at **Providers** and **Usage** in the sidebar, and send one test request.
+
+To roll back, stop the new version and start the old image tag. If the data needs to go back too, restore the backup: **Settings → Backup → Restore full backup**, or `regent restore regent-backup.tar.gz`. A restore replaces the database and credentials key, so anything changed since the backup is lost. A version from before the Backup section has neither; put the backed-up data folder, including `credentials.key`, back by hand instead.
+
 ## Update notice
 
 The dashboard checks GitHub for a newer release about once a day and shows a quiet "vX available" line in the account menu and in **Settings → About**. Only the version list is fetched; nothing about your install is sent. Set `REGENT_UPDATE_CHECK=false` to turn the check (and the redeploy hook below) off.

@@ -120,4 +120,25 @@ describe("dashboard API auth gate", () => {
       expect(res.status).toBe(403);
     }
   });
+
+  it("backup route is always protected even for local callers when requireLogin is off", async () => {
+    const localDb = await import("@/lib/localDb");
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    localDb.getSettings.mockResolvedValue({ requireLogin: false });
+    try {
+      const localReq = {
+        nextUrl: { pathname: "/api/settings/backup", searchParams: new URLSearchParams() },
+        headers: new Headers({ host: "localhost:20128" }),
+        cookies: { get: vi.fn(() => undefined) },
+        url: "http://localhost:20128/api/settings/backup",
+      };
+      const res = await proxy(localReq);
+      expect(res).not.toBe(mocks.next);
+      expect(res.status).toBe(401);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      localDb.getSettings.mockResolvedValue({ requireLogin: true });
+    }
+  });
 });
