@@ -225,8 +225,9 @@ describe("MITM page", () => {
     await act(async () => root.render(h(MitmPageClient)));
     const urls = fetch.mock.calls.map(([u]) => String(u));
     expect(urls).toEqual(
-      expect.arrayContaining(["/api/providers", "/api/keys", "/api/models/alias", "/api/settings"]),
+      expect.arrayContaining(["/api/providers", "/api/keys", "/api/models/alias"]),
     );
+    expect(urls).not.toContain("/api/settings");
     expect(container.querySelector(".text-warning-text")).not.toBeNull();
     expect(container.querySelector(".text-red-600")).toBeNull();
     for (const input of container.querySelectorAll("input[type=text]"))

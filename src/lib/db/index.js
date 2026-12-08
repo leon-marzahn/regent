@@ -7,7 +7,7 @@ import { KEY_ACCESS_UNRESTRICTED } from "@/shared/constants/keyAccess.js";
 
 // Settings
 export {
-  getSettings, updateSettings, isCloudEnabled, getCloudUrl, exportSettings,
+  getSettings, updateSettings, exportSettings,
 } from "./repos/settingsRepo.js";
 
 // Provider connections
@@ -112,7 +112,7 @@ export async function importDb(payload) {
     throw new Error("Invalid database payload");
   }
   const db = await getAdapter();
-  const { NON_EXPORTED_SETTING_KEYS } = await import("./repos/settingsRepo.js");
+  const { NON_EXPORTED_SETTING_KEYS, stripRemovedSettingKeys } = await import("./repos/settingsRepo.js");
   const currentSettings = parseJson(db.get(`SELECT data FROM settings WHERE id = 1`)?.data, {});
   let budgets = null;
   if (Array.isArray(payload.budgets)) {
@@ -171,8 +171,7 @@ export async function importDb(payload) {
 
     // Settings
     if (payload.settings) {
-      // A backup never carries the redeploy hook: keep this install's own, ignore any in the file.
-      const next = { ...payload.settings };
+      const next = stripRemovedSettingKeys(payload.settings);
       for (const k of NON_EXPORTED_SETTING_KEYS) {
         if (currentSettings[k] === undefined) delete next[k];
         else next[k] = currentSettings[k];
