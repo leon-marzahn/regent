@@ -7,6 +7,8 @@ vi.mock("@/lib/db/index.js", () => ({ getProviderConnections: vi.fn(), getProvid
 vi.mock("@/app/api/usage/[connectionId]/route.js", () => ({ GET: vi.fn() }));
 
 const KEY = "test-mgmt-key";
+const mockConnections = (byProvider) =>
+  getProviderConnections.mockImplementation(async ({ provider }) => byProvider[provider] ?? []);
 const req = (method, endpoint, { key = KEY, body } = {}) => [
   new Request(`http://localhost/v0/management/${endpoint}`, {
     method,
@@ -37,21 +39,21 @@ describe("v0 management hub", () => {
     expect((await POST(...req("POST", "unknown", { body: {} }))).status).toBe(404);
   });
 
-  it("lists Kiro, Claude Code, and Antigravity accounts as claude auth files, prefixed by provider", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "kiro"
-        ? [
-            { id: "k1", name: "a@b.c (google)", email: "a@b.c", isActive: true },
-            { id: "k2", email: "a@b.c", isActive: false },
-            { id: "k3", authType: "api_key", isActive: true },
-            { id: "k4", authType: "oauth", isActive: true },
-          ]
-        : provider === "claude"
-          ? [{ id: "c1", email: "max@example.com", authType: "oauth", isActive: true }]
-          : provider === "antigravity"
-            ? [{ id: "ag1", email: "dev@gmail.com", authType: "oauth", isActive: true }]
-            : [],
-    );
+  it("lists Kiro, Claude Code, Antigravity, and Codex accounts as claude auth files, prefixed by provider", async () => {
+    mockConnections({
+      kiro: [
+        { id: "k1", name: "a@b.c (google)", email: "a@b.c", isActive: true },
+        { id: "k2", email: "a@b.c", isActive: false },
+        { id: "k3", authType: "api_key", isActive: true },
+        { id: "k4", authType: "oauth", isActive: true },
+      ],
+      claude: [{ id: "c1", email: "max@example.com", authType: "oauth", isActive: true }],
+      antigravity: [{ id: "ag1", email: "dev@gmail.com", authType: "oauth", isActive: true }],
+      codex: [
+        { id: "cx1", name: "work", email: "work@openai.com", authType: "oauth", isActive: true },
+        { id: "cx2", email: "paused@openai.com", authType: "oauth", isActive: false },
+      ],
+    });
     const res = await GET(...req("GET", "auth-files"));
     const file = (id, email, disabled) => ({ id, auth_index: id, provider: "claude", email, disabled });
     expect(await res.json()).toEqual({
@@ -62,9 +64,11 @@ describe("v0 management hub", () => {
         file("k4", "Kiro · OAuth Account", false),
         file("c1", "Claude · max@example.com", false),
         file("ag1", "Antigravity · dev@gmail.com", false),
+        file("cx1", "Codex · work", false),
+        file("cx2", "Codex · paused@openai.com", true),
       ],
     });
-    expect(getProviderConnections).toHaveBeenCalledTimes(3);
+    expect(getProviderConnections).toHaveBeenCalledTimes(4);
   });
 
   it("answers api-call for a Claude Code account in Anthropic's usage shape", async () => {
@@ -134,7 +138,7 @@ describe("v0 management hub", () => {
     },
   );
 
-  it.each(["kiro", "claude", "antigravity"])(
+  it.each(["kiro", "claude", "antigravity", "codex"])(
     "refuses disabled %s accounts without reading usage",
     async (provider) => {
       getProviderConnectionById.mockResolvedValue({ id: "d1", provider, isActive: false });
@@ -290,41 +294,113 @@ describe("v0 management hub", () => {
     expect(JSON.parse(out.body).error).toContain("access forbidden");
   });
 
-  it("returns T3 http quota source accounts for Kiro, Claude, and Antigravity without leaking secrets", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "kiro"
-        ? [
-            {
-              id: "k1",
-              name: "a@b.c (google)",
-              email: "a@b.c",
-              isActive: true,
-              accessToken: "secret-kiro-token",
-              apiKey: "secret-kiro-key",
-            },
-          ]
-        : provider === "claude"
-          ? [
-              {
-                id: "c1",
-                email: "max@example.com",
-                authType: "oauth",
-                isActive: true,
-                refreshToken: "secret-claude-refresh",
-              },
-            ]
-          : provider === "antigravity"
-            ? [
-                {
-                  id: "ag1",
-                  email: "dev@gmail.com",
-                  authType: "oauth",
-                  isActive: true,
-                  accessToken: "secret-ag-token",
-                },
-              ]
-            : [],
+  it("answers api-call for a Codex account with 5h, weekly, review, and spark limits", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "cx1", provider: "codex" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        plan: "pro",
+        quotas: {
+          session: { used: 18, total: 100, remaining: 82, resetAt: "2026-12-08T06:00:00.000Z" },
+          weekly: { used: 44, total: 100, remaining: 56, resetAt: "2026-12-14T00:00:00.000Z" },
+          review_session: { used: 10, total: 100, remaining: 90, resetAt: "2026-12-08T05:00:00.000Z" },
+          review_weekly: { used: 30, total: 100, remaining: 70, resetAt: "2026-12-14T00:00:00.000Z" },
+          spark_session: { used: 22, total: 100, remaining: 78, resetAt: "2026-12-08T07:00:00.000Z" },
+          spark_weekly: { used: 65, total: 100, remaining: 35, resetAt: "2026-12-15T00:00:00.000Z" },
+        },
+      }),
     );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "cx1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: { utilization: 18, resets_at: "2026-12-08T06:00:00.000Z" },
+      seven_day: { utilization: 44, resets_at: "2026-12-14T00:00:00.000Z" },
+      limits: [
+        { kind: "weekly_scoped", percent: 10, resets_at: "2026-12-08T05:00:00.000Z", scope: { model: { display_name: "Review (5h)" } } },
+        { kind: "weekly_scoped", percent: 30, resets_at: "2026-12-14T00:00:00.000Z", scope: { model: { display_name: "Review (Weekly)" } } },
+        { kind: "weekly_scoped", percent: 22, resets_at: "2026-12-08T07:00:00.000Z", scope: { model: { display_name: "Spark (5h)" } } },
+        { kind: "weekly_scoped", percent: 65, resets_at: "2026-12-15T00:00:00.000Z", scope: { model: { display_name: "Spark (Weekly)" } } },
+      ],
+    });
+  });
+
+  it("answers api-call for a Codex account with only main windows and omits limits", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "cx1", provider: "codex" });
+    usageGET.mockResolvedValue(
+      Response.json({
+        plan: "plus",
+        quotas: {
+          weekly: { used: 72, total: 100, remaining: 28, resetAt: "2026-12-14T00:00:00.000Z" },
+        },
+      }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "cx1" } }))).json();
+    expect(out.status_code).toBe(200);
+    expect(JSON.parse(out.body)).toEqual({
+      five_hour: null,
+      seven_day: { utilization: 72, resets_at: "2026-12-14T00:00:00.000Z" },
+    });
+  });
+
+  it("reports a Codex account whose usage can't be read", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "cx1", provider: "codex" });
+    usageGET.mockResolvedValue(
+      Response.json({ message: "Codex connected. Usage API temporarily unavailable (503)." }),
+    );
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "cx1" } }))).json();
+    expect(out.status_code).toBe(502);
+    expect(JSON.parse(out.body).error).toContain("temporarily unavailable");
+  });
+
+  it("names Codex quota keys when no usable window is present", async () => {
+    getProviderConnectionById.mockResolvedValue({ id: "cx1", provider: "codex" });
+    usageGET.mockResolvedValue(Response.json({ quotas: {} }));
+    const out = await (await POST(...req("POST", "api-call", { body: { auth_index: "cx1" } }))).json();
+    expect(out.status_code).toBe(502);
+    expect(JSON.parse(out.body).error).toContain("Codex usage unavailable (quotas: none)");
+  });
+
+  it("returns T3 http quota source accounts for Kiro, Claude, Antigravity, and Codex without leaking secrets", async () => {
+    mockConnections({
+      kiro: [
+        {
+          id: "k1",
+          name: "a@b.c (google)",
+          email: "a@b.c",
+          isActive: true,
+          accessToken: "secret-kiro-token",
+          apiKey: "secret-kiro-key",
+        },
+      ],
+      claude: [
+        {
+          id: "c1",
+          email: "max@example.com",
+          authType: "oauth",
+          isActive: true,
+          refreshToken: "secret-claude-refresh",
+        },
+      ],
+      antigravity: [
+        {
+          id: "ag1",
+          email: "dev@gmail.com",
+          authType: "oauth",
+          isActive: true,
+          accessToken: "secret-ag-token",
+        },
+      ],
+      codex: [
+        {
+          id: "cx1",
+          name: "plus",
+          email: "dev@openai.com",
+          authType: "oauth",
+          isActive: true,
+          accessToken: "secret-codex-token",
+          refreshToken: "secret-codex-refresh",
+        },
+      ],
+    });
 
     usageGET.mockImplementation(async (_req, { params }) => {
       const { connectionId } = await params;
@@ -351,6 +427,18 @@ describe("v0 management hub", () => {
             gemini_session: { used: 100, total: 1000, resetAt: "2026-12-03T18:00:00.000Z", remainingPercentage: 90 },
             gemini_weekly: { used: 250, total: 1000, resetAt: "2026-12-10T00:00:00.000Z", remainingPercentage: 75 },
             claude_gpt_weekly: { used: 807, total: 1000, resetAt: "2026-12-08T12:00:00.000Z", remainingPercentage: 19.3 },
+          },
+        });
+      }
+      if (connectionId === "cx1") {
+        return Response.json({
+          quotas: {
+            session: { used: 18, total: 100, resetAt: "2026-12-08T06:00:00.000Z" },
+            weekly: { used: 44, total: 100, resetAt: "2026-12-14T00:00:00.000Z" },
+            review_session: { used: 10, total: 100, resetAt: "2026-12-08T05:00:00.000Z" },
+            review_weekly: { used: 30, total: 100, resetAt: null },
+            spark_session: { used: 22, total: 100, resetAt: "2026-12-08T07:00:00.000Z" },
+            spark_weekly: { used: 65, total: 100, resetAt: "2026-12-15T00:00:00.000Z" },
           },
         });
       }
@@ -430,23 +518,70 @@ describe("v0 management hub", () => {
             },
           ],
         },
+        {
+          id: "cx1",
+          label: "Codex · plus",
+          windows: [
+            {
+              id: "session",
+              kind: "session",
+              label: "Session (5h)",
+              usedPercent: 18,
+              resetsAt: "2026-12-08T06:00:00.000Z",
+            },
+            {
+              id: "weekly",
+              kind: "weekly",
+              label: "Weekly (7d)",
+              usedPercent: 44,
+              resetsAt: "2026-12-14T00:00:00.000Z",
+            },
+            {
+              id: "review-session",
+              kind: "session",
+              label: "Review (5h)",
+              usedPercent: 10,
+              resetsAt: "2026-12-08T05:00:00.000Z",
+            },
+            {
+              id: "review-weekly",
+              kind: "weekly",
+              label: "Review (Weekly)",
+              usedPercent: 30,
+            },
+            {
+              id: "spark-session",
+              kind: "session",
+              label: "Spark (5h)",
+              usedPercent: 22,
+              resetsAt: "2026-12-08T07:00:00.000Z",
+            },
+            {
+              id: "spark-weekly",
+              kind: "weekly",
+              label: "Spark (Weekly)",
+              usedPercent: 65,
+              resetsAt: "2026-12-15T00:00:00.000Z",
+            },
+          ],
+        },
       ],
     });
   });
 
   it("reports disabled and failing accounts with empty windows without breaking healthy ones", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "kiro"
-        ? [
-            { id: "k-disabled", email: "off@example.com", isActive: false },
-            { id: "k-fail", email: "err@example.com", isActive: true },
-          ]
-        : provider === "claude"
-          ? [{ id: "c-throw", email: "boom@example.com", isActive: true }]
-          : provider === "antigravity"
-            ? [{ id: "ag-ok", email: "ok@gmail.com", isActive: true }]
-            : [],
-    );
+    mockConnections({
+      kiro: [
+        { id: "k-disabled", email: "off@example.com", isActive: false },
+        { id: "k-fail", email: "err@example.com", isActive: true },
+      ],
+      claude: [{ id: "c-throw", email: "boom@example.com", isActive: true }],
+      antigravity: [{ id: "ag-ok", email: "ok@gmail.com", isActive: true }],
+      codex: [
+        { id: "cx-disabled", email: "off@openai.com", isActive: false },
+        { id: "cx-fail", email: "err@openai.com", isActive: true },
+      ],
+    });
 
     usageGET.mockImplementation(async (_req, { params }) => {
       const { connectionId } = await params;
@@ -465,6 +600,12 @@ describe("v0 management hub", () => {
             gemini_weekly: { used: 1200, total: 1000, resetAt: "not-a-date" },
           },
         });
+      }
+      if (connectionId === "cx-fail") {
+        return Response.json(
+          { error: "Codex token Bearer secret-cx rejected" },
+          { status: 502 },
+        );
       }
       throw new Error(`unexpected usage call for ${connectionId}`);
     });
@@ -491,21 +632,20 @@ describe("v0 management hub", () => {
             },
           ],
         },
+        { id: "cx-disabled", label: "Codex · off@openai.com", windows: [] },
+        { id: "cx-fail", label: "Codex · err@openai.com", windows: [] },
       ],
     });
-    expect(usageGET).toHaveBeenCalledTimes(3);
+    expect(usageGET).toHaveBeenCalledTimes(4);
   });
 
   it("times out a hanging account read well under T3's 10s deadline without breaking healthy accounts", async () => {
     vi.useFakeTimers();
     try {
-      getProviderConnections.mockImplementation(async ({ provider }) =>
-        provider === "kiro"
-          ? [{ id: "k-hang", email: "slow@example.com", isActive: true }]
-          : provider === "claude"
-            ? [{ id: "c-fast", email: "fast@example.com", isActive: true }]
-            : [],
-      );
+      mockConnections({
+        kiro: [{ id: "k-hang", email: "slow@example.com", isActive: true }],
+        claude: [{ id: "c-fast", email: "fast@example.com", isActive: true }],
+      });
 
       usageGET.mockImplementation(async (_req, { params }) => {
         const { connectionId } = await params;
@@ -555,11 +695,9 @@ describe("v0 management hub", () => {
   });
 
   it("keeps Claude scoped window ids unique when model names differ only by case or punctuation", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "claude"
-        ? [{ id: "c1", email: "max@example.com", isActive: true }]
-        : [],
-    );
+    mockConnections({
+      claude: [{ id: "c1", email: "max@example.com", isActive: true }],
+    });
     usageGET.mockResolvedValue(
       Response.json({
         quotas: {
@@ -577,9 +715,9 @@ describe("v0 management hub", () => {
   });
 
   it("reports the same rounded Kiro percent in api-call and http usage", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "kiro" ? [{ id: "k1", email: "a@b.c", isActive: true }] : [],
-    );
+    mockConnections({
+      kiro: [{ id: "k1", email: "a@b.c", isActive: true }],
+    });
     getProviderConnectionById.mockResolvedValue({ id: "k1", provider: "kiro" });
     usageGET.mockImplementation(async () =>
       Response.json({
@@ -598,9 +736,9 @@ describe("v0 management hub", () => {
   });
 
   it("clamps out-of-range Claude used values and drops non-finite windows in both endpoints", async () => {
-    getProviderConnections.mockImplementation(async ({ provider }) =>
-      provider === "claude" ? [{ id: "c1", email: "max@example.com", isActive: true }] : [],
-    );
+    mockConnections({
+      claude: [{ id: "c1", email: "max@example.com", isActive: true }],
+    });
     getProviderConnectionById.mockResolvedValue({ id: "c1", provider: "claude" });
     usageGET.mockImplementation(async () =>
       Response.json({
