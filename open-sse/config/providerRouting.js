@@ -9,12 +9,19 @@
 // - normalizeProviderRouting: tolerant, for reads. Keeps what is valid and drops the rest,
 //   so a tampered or legacy stored value can't break or inject into a request (fail-open).
 
+import { PROVIDERS } from "./providers.js";
+
 export const PROVIDER_ROUTING_FIELD = "providerRouting";
 export const PROVIDER_ROUTING_BODY_FIELD = "provider";
 export const PROVIDER_ROUTING_LIST_KEYS = ["only", "order", "ignore"];
 export const PROVIDER_ROUTING_MAX_SLUGS = 32;
-
-import { PROVIDERS } from "./providers.js";
+export const OPENROUTER_ONLY_FIELDS = Object.freeze([
+  PROVIDER_ROUTING_BODY_FIELD,
+  "transforms",
+  "models",
+  "route",
+  "plugins",
+]);
 
 // Upstream slugs as the aggregator lists them: "anthropic", "google-vertex/global",
 // "amazon-bedrock/us-east-1", "deepinfra/fp8".
@@ -128,4 +135,36 @@ export function applyProviderRouting(body, stored) {
   const clientValue = body[PROVIDER_ROUTING_BODY_FIELD];
   const client = clientValue && typeof clientValue === "object" && !Array.isArray(clientValue) ? clientValue : {};
   return { ...body, [PROVIDER_ROUTING_BODY_FIELD]: { ...client, ...routing } };
+}
+
+export function acceptsOpenRouterFields(provider) {
+  if (!provider) return false;
+  if (supportsProviderRouting(provider)) return true;
+  if (PROVIDERS[provider]?.quirks?.acceptsOpenRouterFields) return true;
+  return provider.startsWith("openai-compatible-");
+}
+
+export function carryClientProviderRouting(translatedBody, clientBody) {
+  if (!translatedBody || typeof translatedBody !== "object" || Array.isArray(translatedBody)) {
+    return translatedBody;
+  }
+  if (
+    clientBody?.[PROVIDER_ROUTING_BODY_FIELD] !== undefined &&
+    translatedBody[PROVIDER_ROUTING_BODY_FIELD] === undefined
+  ) {
+    return { ...translatedBody, [PROVIDER_ROUTING_BODY_FIELD]: clientBody[PROVIDER_ROUTING_BODY_FIELD] };
+  }
+  return translatedBody;
+}
+
+export function stripOpenRouterOnlyFields(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  let copy = null;
+  for (const key of OPENROUTER_ONLY_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) {
+      copy ??= { ...body };
+      delete copy[key];
+    }
+  }
+  return copy ?? body;
 }

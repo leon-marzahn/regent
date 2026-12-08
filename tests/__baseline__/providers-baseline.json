@@ -502,6 +502,9 @@
         "kilocodeOrg"
       ]
     },
+    "quirks": {
+      "acceptsOpenRouterFields": true
+    },
     "format": "openai"
   },
   "kimchi": {
@@ -1104,6 +1107,9 @@
   "kilo-gateway": {
     "baseUrl": "https://api.kilo.ai/api/gateway/chat/completions",
     "validateUrl": "https://api.kilo.ai/api/gateway/models",
+    "quirks": {
+      "acceptsOpenRouterFields": true
+    },
     "format": "openai"
   },
   "llm7": {

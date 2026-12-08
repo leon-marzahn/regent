@@ -39,6 +39,12 @@ import { normalizeTlsImpersonation } from "../config/tlsImpersonation.js";
 import { knownSecrets, redactValues, maskString } from "../utils/maskSecrets.cjs";
 import { requestStreamUsage, clientRequestedStreamUsage, isStreamUsageRejection, rememberStreamUsageRejected } from "../translator/concerns/streamUsage.js";
 import { refreshCredentialsWithProxy } from "../utils/proxyScope.js";
+import {
+  acceptsOpenRouterFields,
+  carryClientProviderRouting,
+  stripOpenRouterOnlyFields,
+  supportsProviderRouting,
+} from "../config/providerRouting.js";
 
 /**
  * Core chat handler - shared between SSE and Worker
@@ -246,6 +252,12 @@ export async function handleChatCore({ traceAttempt = null, body, modelInfo, cre
     delete translatedBody._customToolNames;
     translatedBody.model = stripThinkingSuffix(upstreamModel);
     stripContinuityFields(translatedBody);
+  }
+
+  if (supportsProviderRouting(provider)) {
+    translatedBody = carryClientProviderRouting(translatedBody, clientBody);
+  } else if (!acceptsOpenRouterFields(provider)) {
+    translatedBody = stripOpenRouterOnlyFields(translatedBody);
   }
 
   // Same-format translation can hand back the client body itself; the stream
