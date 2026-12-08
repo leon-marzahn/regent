@@ -276,6 +276,10 @@ export default defineConfig({
       "!/tests/unit/dockerfile-mitm-copy.test.js",
       "!/tests/unit/release-backport.test.js",
       "!/tests/unit/changelog-section.test.js",
+      "!/tests/unit/openrouter-extra-fields.test.js",
+      "!/tests/translator",
+      "/tests/translator/*",
+      "!/tests/translator/openrouter-extra-fields.test.js",
     ],
   },
   lint: {

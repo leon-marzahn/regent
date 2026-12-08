@@ -22,6 +22,7 @@ export default {
   transport: {
     baseUrl: "https://api.kilo.ai/api/gateway/chat/completions",
     validateUrl: "https://api.kilo.ai/api/gateway/models",
+    quirks: { acceptsOpenRouterFields: true },
   },
   models: [
     { id: "kilo-auto/free", name: "Kilo Auto Free", contextLength: 256000 },

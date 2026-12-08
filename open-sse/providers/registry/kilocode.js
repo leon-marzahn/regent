@@ -25,6 +25,7 @@ export default {
         "kilocodeOrg",
       ],
     },
+    quirks: { acceptsOpenRouterFields: true },
   },
   models: [
     { id: "anthropic/claude-sonnet-4-20250514", name: "Claude Sonnet 4" },
