@@ -4,6 +4,8 @@ import { getSettings, validateApiKey } from "@/lib/localDb";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 import { hasValidCliToken } from "@/lib/auth/cliToken";
+import { isDemoMode } from "@/lib/demo/mode.js";
+import { handleDemoLlmRequest, handleDemoRequest } from "@/lib/demo/guard.js";
 
 // Public API paths — no auth required (LLM API has its own key auth inside handler).
 const PUBLIC_API_PATHS = [
@@ -287,6 +289,19 @@ export async function proxy(request) {
   // loopback bypass checks Host itself), so reverse-proxied /v1 traffic is unaffected.
   if (!isPublicLlmApi(pathname) && !isAllowedHost(request, await loadSettings())) {
     return misdirected(request);
+  }
+
+  if (isDemoMode()) {
+    if (isPublicLlmApi(pathname)) {
+      if (String(request.method || "GET").toUpperCase() === "OPTIONS") {
+        return handleDemoLlmRequest(request);
+      }
+      if (!(await canAccessPublicLlmApi(request))) {
+        return NextResponse.json({ error: "API key required for remote API access" }, { status: 401 });
+      }
+      return handleDemoLlmRequest(request);
+    }
+    return handleDemoRequest(request);
   }
 
   // Local-only gate for spawn-capable / host-secret routes.
