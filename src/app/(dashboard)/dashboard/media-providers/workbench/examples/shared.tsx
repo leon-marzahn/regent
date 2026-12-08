@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button, CodeBlock, Eyebrow, Icon, Tag, cn } from "@/ui";
 
 const noSubscribe = () => () => {};

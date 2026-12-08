@@ -12,6 +12,11 @@ import Select from "@/shared/components/Select";
 import Toggle from "@/shared/components/Toggle";
 import { TLS_IMPERSONATION_OSES, TLS_IMPERSONATION_PROFILES, normalizeTlsImpersonation } from "open-sse/config/tlsImpersonation.js";
 import {
+  OpenDesignControlKeyField,
+  buildOpenDesignSpecificData,
+  usesOpenDesignControlKeyForm,
+} from "./OpenDesignControlKeyField";
+import {
   PROVIDER_ROUTING_FIELD,
   PROVIDER_ROUTING_LIST_KEYS,
   PROVIDER_ROUTING_MAX_SLUGS,
@@ -66,6 +71,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
     organization: "",
   });
   const [cloudflareData, setCloudflareData] = useState({ accountId: "" });
+  const [opendesignControlKey, setOpendesignControlKey] = useState("");
   const [awsData, setAwsData] = useState({ profile: "", region: "", accessKeyId: "", sessionToken: "" });
   const [clearAwsSessionToken, setClearAwsSessionToken] = useState(false);
   const [region, setRegion] = useState("");
@@ -99,6 +105,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       if (connection.provider === "cloudflare-ai" && connection.providerSpecificData) {
         setCloudflareData({ accountId: connection.providerSpecificData.accountId || "" });
       }
+      setOpendesignControlKey("");
       if (AI_PROVIDERS?.[connection.provider]?.credentialForm === "aws") {
         const psd = connection.providerSpecificData || {};
         setAwsData({
@@ -123,6 +130,8 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   const isOAuth = connection?.authType === "oauth";
   const isAzure = connection?.provider === "azure";
   const isCloudflareAi = connection?.provider === "cloudflare-ai";
+  const usesOpenDesignControlKey = usesOpenDesignControlKeyForm(connection?.provider);
+  const hasOpendesignControlKey = Boolean(connection?.providerSpecificData?.hasOpendesignControlKey);
   const usesAwsCredentialForm = AI_PROVIDERS?.[connection?.provider]?.credentialForm === "aws";
   const isCompatible = connection
     ? (isOpenAICompatibleProvider(connection.provider) || isAnthropicCompatibleProvider(connection.provider))
@@ -245,6 +254,9 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       if (isCloudflareAi) {
         updates.providerSpecificData = { accountId: cloudflareData.accountId };
       }
+      if (usesOpenDesignControlKey) {
+        updates.providerSpecificData = buildOpenDesignSpecificData(opendesignControlKey);
+      }
       if (usesAwsCredentialForm) {
         updates.providerSpecificData = buildAwsSpecificData();
       }
@@ -309,6 +321,16 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
               </Badge>
             )}
           </>
+        )}
+
+        {usesOpenDesignControlKey && (
+          <OpenDesignControlKeyField
+            provider={connection.provider}
+            value={opendesignControlKey}
+            onChange={setOpendesignControlKey}
+            configured={hasOpendesignControlKey}
+            disabled={saving}
+          />
         )}
 
         {isAzure && (

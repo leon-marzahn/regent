@@ -6,6 +6,11 @@ import { Button, Badge, Input, Select } from "@/shared/components";
 import { Dialog } from "@/ui/Dialog";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { planBulkAdd } from "@/shared/utils/bulkAdd";
+import {
+  OpenDesignControlKeyField,
+  buildOpenDesignSpecificData,
+  usesOpenDesignControlKeyForm,
+} from "@/shared/components/OpenDesignControlKeyField";
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
 
@@ -21,6 +26,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
 
   const isAzure = provider === "azure";
   const isCloudflareAi = provider === "cloudflare-ai";
+  const usesOpenDesignControlKey = usesOpenDesignControlKeyForm(provider);
   // Capability, not identity: gating this on `provider === "bedrock"` left bedrock-xai with no
   // way to enter a profile at all, which is the same mistake as hardcoding the API-key exemption.
   const usesAwsCredentialForm =
@@ -46,6 +52,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     organization: "",
   });
   const [cloudflareData, setCloudflareData] = useState({ accountId: "" });
+  const [opendesignControlKey, setOpendesignControlKey] = useState("");
   const [bedrockData, setBedrockData] = useState({
     profile: "",
     region: "",
@@ -104,6 +111,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     }
     if (isCloudflareAi) {
       return { accountId: cloudflareData.accountId };
+    }
+    if (usesOpenDesignControlKey) {
+      return buildOpenDesignSpecificData(opendesignControlKey);
     }
     if (usesAwsCredentialForm) {
       // Only send what the user filled in: an empty `profile` would otherwise select profile
@@ -410,6 +420,14 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               Find your Account ID in the right sidebar of <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">dash.cloudflare.com</a>
             </p>
           </div>
+        )}
+        {usesOpenDesignControlKey && (
+          <OpenDesignControlKeyField
+            provider={provider}
+            value={opendesignControlKey}
+            onChange={setOpendesignControlKey}
+            disabled={saving}
+          />
         )}
         {usesAwsCredentialForm && (
           <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
