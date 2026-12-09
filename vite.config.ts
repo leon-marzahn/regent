@@ -321,6 +321,7 @@ export default defineConfig({
       "!/tests/unit/demo-guard.test.js",
       "!/tests/unit/demo-canned.test.js",
       "!/tests/unit/customer-rotate.test.js",
+      "!/tests/unit/customer-view-ui.test.js",
       "!/tests/translator",
       "/tests/translator/*",
       "!/tests/translator/openrouter-extra-fields.test.js",

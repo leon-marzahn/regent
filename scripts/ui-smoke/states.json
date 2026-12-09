@@ -116,6 +116,18 @@
     ]
   },
   {
+    "name": "customer-rotate-confirm",
+    "route": "/customer",
+    "steps": [
+      { "fill": ["input[placeholder^='sk-']", "sk-regent-demo-laptop-0000000000"] },
+      { "click": "button[type=submit]" },
+      { "waitFor": "button:has-text('Rotate key')" },
+      { "click": "button:has-text('Rotate key')" },
+      { "waitFor": "[role=dialog]" }
+    ],
+    "selector": "[role=dialog]"
+  },
+  {
     "name": "playground-model-picker",
     "route": "/dashboard/basic-chat",
     "steps": [
