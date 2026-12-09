@@ -11,6 +11,8 @@
   <img alt="Providers overview: live providers, healthy accounts and failures at a glance" src="docs/images/readme/hero-light.webp">
 </picture>
 
+<a href="docs/images/launch/demo.mp4"><img alt="60-second demo: dashboard, one routed request, a key with a budget, and its usage (open for the video)" src="docs/images/launch/demo.gif" width="720"></a>
+
 **Share access without handing out raw provider keys.** Run one self-hosted gateway and give each teammate or customer their own Regent API key, with spend caps, price plans, model allow-lists, and an isolated usage view — while keeping your upstream credentials encrypted on your machine. For your own tools (Claude Code, Codex, Cursor, Cline, OpenCode, or any OpenAI-compatible client), point everything at `http://localhost:20128/v1` and let Elizabeth's Proxy translate formats and fall back across accounts when one hits a rate limit.
 
 - **Small teams and resellers:** hand each teammate or customer their own key with budgets, markup plans, and a record of what it spent. Customer keys are for API-key access; subscription accounts are for sharing within your own team where provider terms permit ([`docs/SECURITY.md`](docs/SECURITY.md)).
@@ -191,6 +193,8 @@ Full details (encryption at rest, SSRF guard, key isolation, outbound traffic an
 ## Docs
 
 - [`docs/clients/`](docs/clients/README.md): per-tool setup guides (Claude Code, Codex, Cursor, Cline, OpenCode and more).
+- [`docs/SHARING.md`](docs/SHARING.md): share your Regent with a teammate, step by step.
+- [`docs/COMPARISON.md`](docs/COMPARISON.md): how it compares with 9Router, LiteLLM and OpenRouter.
 - [`docs/SECURITY.md`](docs/SECURITY.md): encryption at rest, SSRF guard, key isolation, outbound traffic and provider terms.
 - [`DOCKER.md`](DOCKER.md): Docker and Docker Compose setup, volumes, and image publishing.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): current priorities.
