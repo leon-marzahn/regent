@@ -90,6 +90,7 @@ export default defineConfig({
       "!/cli/src/cli/utils/cliToken.js",
       "!/docs",
       "/docs/*",
+      "!/docs/COMPARISON.md",
       "!/docs/SECURITY.md",
       "!/docs/ROADMAP.md",
       "!/docs/clients",
