@@ -327,7 +327,7 @@ export async function saveRequestUsage(entry) {
     let inserted = false;
     // Usage rows store a key reference, never the raw key (see helpers/usageKeyRef.js).
     // entry.apiKey stays raw in memory for budgets.
-    const keyRef = usageKeyRef(db, entry.apiKey);
+    const keyRef = usageKeyRef(db, entry.apiKey, entry.apiKeyId);
     const stored = { ...entry, keyRef };
 
     // All 3 writes (history insert, daily upsert, lifetime counter) in ONE transaction.

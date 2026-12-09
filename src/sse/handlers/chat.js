@@ -33,8 +33,8 @@ import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { pickRegentHeaders } from "open-sse/handlers/chatCore/requestDetail.js";
 import { PIPELINE_HEADER, LEGACY_PIPELINE_HEADER, hasKeyAttachments, selectPipelines } from "@/lib/request-pipelines/config.js";
 import { runPipelines } from "@/lib/request-pipelines/run.js";
-import { getKeyAccessContext, enforceKeyAccess, stripRestrictedKeyFields, filterAdapterModels, extractClientApiKey } from "../services/keyAccess.js";
-import { getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
+import { getKeyAccessContext, enforceKeyAccess, stripRestrictedKeyFields, filterAdapterModels } from "../services/keyAccess.js";
+import { resolveRequestApiKeyId } from "../services/requestKeyId.js";
 import { startTrace, runWithTrace, setRequestedModel, traceCombo, beginAttempt, endAttempt, finishTrace } from "@/lib/requestTrace.js";
 import { enforceBudget } from "@/sse/services/budget.js";
 
@@ -109,6 +109,8 @@ async function handleChatTraced(request, clientRawRequest) {
     }
   }
 
+  const apiKeyId = await resolveRequestApiKeyId(apiKey);
+
   if (!modelStr) {
     log.warn("CHAT", "Missing model");
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
@@ -128,7 +130,7 @@ async function handleChatTraced(request, clientRawRequest) {
   try {
     // Pipelines attached to the key or the requested combo always run; the header adds one.
     const pipelines = settings.requestPipelines;
-    const keyId = hasKeyAttachments(pipelines) ? (await getApiKeyByKey(extractClientApiKey(request) ?? ""))?.id : null;
+    const keyId = hasKeyAttachments(pipelines) ? apiKeyId : null;
     const selected = selectPipelines(pipelines, {
       header: request.headers.get(PIPELINE_HEADER) ?? request.headers.get(LEGACY_PIPELINE_HEADER),
       keyId,
@@ -183,7 +185,7 @@ async function handleChatTraced(request, clientRawRequest) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
             cleanRawReq = { ...clientRawRequest, body: cleanBody };
           }
-          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, undefined, signal);
+          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, undefined, signal, apiKeyId);
         },
         log,
         comboName: modelStr,
@@ -199,7 +201,7 @@ async function handleChatTraced(request, clientRawRequest) {
       signal: request?.signal,
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, undefined, null, apiKeyId),
         adapterAdded
       ),
       log,
@@ -223,7 +225,7 @@ async function handleChatTraced(request, clientRawRequest) {
       signal: request?.signal,
       models: soloAugmented,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, undefined, null, apiKeyId),
         adapterAdded
       ),
       log,
@@ -232,13 +234,13 @@ async function handleChatTraced(request, clientRawRequest) {
     });
   }
 
-  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
+  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null, null, apiKeyId);
 }
 
 /**
  * Handle single model chat request
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, clientSignal = null) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, clientSignal = null, apiKeyId = null) {
   const modelInfo = await getModelInfo(modelStr);
 
   // If provider is null, this might be a combo name - check and handle
@@ -270,7 +272,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
               const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
               cleanRawReq = { ...clientRawRequest, body: cleanBody };
             }
-            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, undefined, signal);
+            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, undefined, signal, apiKeyId);
           },
           log,
           comboName: modelStr,
@@ -286,7 +288,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         signal: request?.signal,
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, undefined, null, apiKeyId),
           adapterAdded
         ),
         log,
@@ -365,6 +367,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       connectionId: credentials.connectionId,
       userAgent,
       apiKey,
+      apiKeyId,
       ccFilterNaming: !!chatSettings.ccFilterNaming,
       rtkEnabled: !!chatSettings.rtkEnabled,
       headroomEnabled: !!chatSettings.headroomEnabled,

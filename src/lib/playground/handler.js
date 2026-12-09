@@ -26,6 +26,7 @@ import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getProviderConnections } from "@/lib/db/repos/connectionsRepo.js";
 import { getSettings } from "@/lib/localDb";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
+import { isSameOriginRequest } from "@/lib/auth/sameOrigin.js";
 import { getClientIp } from "@/lib/auth/loginLimiter.js";
 import { isLocalRequest } from "@/dashboardGuard.js";
 import { redactSecrets } from "@/lib/requestTrace.js";
@@ -69,25 +70,6 @@ async function authenticate(request) {
   const settings = await getSettings().catch(() => null);
   if (settings?.requireLogin === false && isLocalRequest(request)) return "session:local";
   return null;
-}
-
-/** Same-origin check: Origin must be this host; without Origin, Sec-Fetch-Site must say so. */
-function isSameOrigin(request) {
-  const origin = request.headers.get("origin");
-  const host = (request.headers.get("host") || "").toLowerCase();
-  if (origin) {
-    try {
-      const url = new URL(origin);
-      return (
-        (url.protocol === "http:" || url.protocol === "https:") &&
-        !!host &&
-        url.host.toLowerCase() === host
-      );
-    } catch {
-      return false;
-    }
-  }
-  return request.headers.get("sec-fetch-site") === "same-origin";
 }
 
 const isJsonContentType = (request) =>
@@ -198,7 +180,8 @@ function passThrough(response, release) {
 export async function checkPlaygroundRequest(request, { post = true } = {}) {
   const sessionKey = await authenticate(request);
   if (!sessionKey) return { error: json(401, "Sign in to the dashboard to use the Playground") };
-  if (post && !isSameOrigin(request)) return { error: json(403, "Cross-origin request refused") };
+  if (post && !isSameOriginRequest(request))
+    return { error: json(403, "Cross-origin request refused") };
   if (post && !isJsonContentType(request))
     return { error: json(415, "Content-Type must be application/json") };
   return { sessionKey };

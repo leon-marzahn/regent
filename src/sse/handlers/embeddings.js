@@ -14,6 +14,7 @@ import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { resolveRequestApiKeyId } from "../services/requestKeyId.js";
 import { enforceBudget } from "@/sse/services/budget.js";
 
 function exactEmbeddingUsage(raw) {
@@ -66,6 +67,7 @@ export async function handleEmbeddings(request) {
       return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
     }
   }
+  const apiKeyId = await resolveRequestApiKeyId(apiKey);
 
   if (!modelStr) {
     log.warn("EMBEDDINGS", "Missing model");
@@ -152,6 +154,7 @@ export async function handleEmbeddings(request) {
           requestedModel: modelStr,
           connectionId: credentials.connectionId,
           apiKey,
+          apiKeyId: apiKeyId || undefined,
           endpoint: url.pathname,
           tokens: usage,
           status: "success",

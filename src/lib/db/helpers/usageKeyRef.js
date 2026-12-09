@@ -41,8 +41,12 @@ function isValidRef(db, v) {
   return !!id && !!db.get(`SELECT 1 AS x FROM apiKeys WHERE id = ?`, [id]);
 }
 
-/** Key reference for a raw key string (sync, `db` is an adapter). Null when there's no key. */
-export function usageKeyRef(db, rawKey) {
+export function usageKeyRef(db, rawKey, apiKeyId = null) {
+  if (typeof apiKeyId === "string" && apiKeyId) {
+    if (db.get(`SELECT 1 AS x FROM apiKeys WHERE id = ?`, [apiKeyId])) {
+      return keyRefForId(apiKeyId);
+    }
+  }
   if (typeof rawKey !== "string") return null;
   const trimmed = rawKey.trim();
   if (!trimmed) return null;

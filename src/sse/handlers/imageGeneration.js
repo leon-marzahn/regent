@@ -16,12 +16,13 @@ import { updateProviderCredentials, checkAndRefreshToken } from "../services/tok
 import { handleComboChat } from "open-sse/services/combo.js";
 import * as log from "../utils/logger.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { resolveRequestApiKeyId } from "../services/requestKeyId.js";
 import { enforceBudget } from "@/sse/services/budget.js";
 
 // Providers that don't require credentials (noAuth)
 const NO_AUTH_PROVIDERS = new Set(["sdwebui", "comfyui"]);
 
-function recordImageRequestUsage({ provider, model, requestedModel, connectionId, apiKey, endpoint, usage }) {
+function recordImageRequestUsage({ provider, model, requestedModel, connectionId, apiKey, apiKeyId, endpoint, usage }) {
   if (!usage || typeof usage !== "object") return;
   const promptTokens = usage.prompt_tokens;
   const completionTokens = usage.completion_tokens;
@@ -36,6 +37,7 @@ function recordImageRequestUsage({ provider, model, requestedModel, connectionId
     requestedModel,
     connectionId: connectionId || undefined,
     apiKey: apiKey || undefined,
+    apiKeyId: apiKeyId || undefined,
     endpoint: endpoint || null,
     tokens: usage,
     status: "success",
@@ -67,6 +69,7 @@ export async function handleImageGeneration(request) {
     const valid = await isValidApiKey(apiKey);
     if (!valid) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
   }
+  const apiKeyId = await resolveRequestApiKeyId(apiKey);
 
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!body.prompt) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: prompt");
@@ -89,7 +92,7 @@ export async function handleImageGeneration(request) {
       body,
       signal: request?.signal,
       models: comboModels,
-      handleSingleModel: (b, m) => handleSingleModelImage(b, m, { wantsStream, binaryOutput, preferredConnectionId, apiKey, endpoint: url.pathname, requestedModel: modelStr }),
+      handleSingleModel: (b, m) => handleSingleModelImage(b, m, { wantsStream, binaryOutput, preferredConnectionId, apiKey, apiKeyId, endpoint: url.pathname, requestedModel: modelStr }),
       log,
       comboName: modelStr,
       comboStrategy,
@@ -97,10 +100,10 @@ export async function handleImageGeneration(request) {
     });
   }
 
-  return handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, endpoint: url.pathname });
+  return handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, apiKeyId, endpoint: url.pathname });
 }
 
-async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, endpoint, requestedModel = modelStr } = {}) {
+async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, apiKeyId, endpoint, requestedModel = modelStr } = {}) {
   const modelInfo = await getModelInfo(modelStr);
   if (!modelInfo.provider) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Invalid model format");
 
@@ -174,6 +177,7 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
           requestedModel,
           connectionId: credentials.connectionId,
           apiKey,
+          apiKeyId,
           endpoint,
           usage,
         });

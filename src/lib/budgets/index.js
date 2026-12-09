@@ -17,7 +17,7 @@
 // Periods are UTC calendar days / months.
 // A request that starts under the limit is never cut off, so spend can overshoot
 // by whatever is in flight when the limit is reached.
-import { getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
+import { getApiKeyById, getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
 import {
   GLOBAL_SCOPE,
   claimAlert,
@@ -155,13 +155,21 @@ export function usageRatio(budget, usage) {
   return ratio;
 }
 
-/** Scopes that apply to a request made with `apiKey` (raw key string or null). */
-async function scopesFor(apiKey, budgets) {
+async function resolveBudgetKey(keyRef) {
+  const apiKeyId = typeof keyRef?.apiKeyId === "string" && keyRef.apiKeyId ? keyRef.apiKeyId : null;
+  const apiKey = typeof keyRef?.apiKey === "string" && keyRef.apiKey ? keyRef.apiKey : null;
+  if (apiKeyId) return await getApiKeyById(apiKeyId);
+  if (!apiKey) return null;
+  const rec = await getApiKeyByKey(apiKey);
+  if (rec) state.keyIds.set(apiKey, rec.id);
+  if (state.keyIds.size > 10_000) state.keyIds.clear();
+  return rec;
+}
+
+async function scopesFor(keyRef, budgets) {
   const out = [];
-  if (apiKey && Object.keys(budgets).some((s) => s.startsWith("key:"))) {
-    const rec = await getApiKeyByKey(apiKey);
-    if (rec) state.keyIds.set(apiKey, rec.id);
-    if (state.keyIds.size > 10_000) state.keyIds.clear();
+  if (keyRef && Object.keys(budgets).some((s) => s.startsWith("key:"))) {
+    const rec = await resolveBudgetKey(keyRef);
     const scope = rec ? keyScope(rec.id) : null;
     if (scope && budgets[scope]?.enabled) out.push({ scope, key: rec });
   }
@@ -191,7 +199,7 @@ export async function checkBudget(apiKey, { now = new Date() } = {}) {
   try {
     const budgets = await loadConfig(now.getTime());
     if (!budgets || !Object.keys(budgets).length) return null;
-    for (const s of await scopesFor(apiKey, budgets)) {
+    for (const s of await scopesFor({ apiKey }, budgets)) {
       const b = budgets[s.scope];
       if (!b.hardStop) continue;
       const usage = await getUsage(s.scope, b.period, now);
@@ -315,8 +323,7 @@ export async function recordUsage(entry, { now = new Date() } = {}) {
       tokens:
         (t.prompt_tokens || t.input_tokens || 0) + (t.completion_tokens || t.output_tokens || 0),
     };
-    const apiKey = typeof entry.apiKey === "string" && entry.apiKey ? entry.apiKey : null;
-    for (const s of await scopesFor(apiKey, budgets)) {
+    for (const s of await scopesFor(entry, budgets)) {
       const b = budgets[s.scope];
       const { key: periodKey } = periodBounds(b.period, now);
       const c = state.counters.get(s.scope);

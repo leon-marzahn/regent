@@ -14,6 +14,7 @@ import { enforceBudget } from "@/sse/services/budget.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { resolveRequestApiKeyId } from "../services/requestKeyId.js";
 import { getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
 
 const STT_ENDPOINT = "/v1/audio/transcriptions";
@@ -41,13 +42,14 @@ async function codexSlotFor(apiKey) {
  * One usage row per successful transcription, against the calling key, so request-limit
  * budgets and customer charges count it. Transcription reports no tokens. Never throws.
  */
-function recordSttUsage({ provider, model, requestedModel, connectionId, apiKey }) {
+function recordSttUsage({ provider, model, requestedModel, connectionId, apiKey, apiKeyId }) {
   saveRequestUsage({
     provider,
     model,
     requestedModel,
     connectionId: connectionId || undefined,
     apiKey: apiKey || undefined,
+    apiKeyId: apiKeyId || undefined,
     endpoint: STT_ENDPOINT,
     tokens: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     status: "success",
@@ -96,6 +98,7 @@ export async function handleStt(request) {
     const valid = await isValidApiKey(apiKey);
     if (!valid) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
   }
+  const apiKeyId = await resolveRequestApiKeyId(apiKey);
 
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!formData.get("file")) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: file");
@@ -121,13 +124,13 @@ export async function handleStt(request) {
   if (!CREDENTIALED_PROVIDERS.has(provider)) {
     const result = await handleSttCore({ provider, model, formData, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport });
     if (result.success) {
-      recordSttUsage({ provider, model, requestedModel: modelStr, apiKey });
+      recordSttUsage({ provider, model, requestedModel: modelStr, apiKey, apiKeyId });
       return result.response;
     }
     return errorResponse(result.status || HTTP_STATUS.BAD_GATEWAY, result.error || "STT failed");
   }
 
-  if (provider !== "codex") return transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey });
+  if (provider !== "codex") return transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey, apiKeyId });
 
   const slot = await codexSlotFor(apiKey);
   const running = codexInFlight.get(slot) || 0;
@@ -136,7 +139,7 @@ export async function handleStt(request) {
   }
   codexInFlight.set(slot, running + 1);
   try {
-    return await transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey });
+    return await transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey, apiKeyId });
   } finally {
     const left = (codexInFlight.get(slot) || 1) - 1;
     if (left > 0) codexInFlight.set(slot, left);
@@ -145,7 +148,7 @@ export async function handleStt(request) {
 }
 
 // Credentialed — account fallback loop
-async function transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey }) {
+async function transcribeWithAccounts({ request, provider, model, modelStr, formData, modelTransport, apiKey, apiKeyId }) {
   const excludeConnectionIds = new Set();
   let lastError = null;
   let lastStatus = null;
@@ -181,7 +184,7 @@ async function transcribeWithAccounts({ request, provider, model, modelStr, form
       }
       if (result.success) {
         if (isCodex) await clearAccountError(credentials.connectionId, credentials, model);
-        recordSttUsage({ provider, model, requestedModel: modelStr, connectionId: credentials.connectionId, apiKey });
+        recordSttUsage({ provider, model, requestedModel: modelStr, connectionId: credentials.connectionId, apiKey, apiKeyId });
         return result.response;
       }
     } catch {
