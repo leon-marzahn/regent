@@ -95,6 +95,7 @@ export default defineConfig({
       "!/docs/ROADMAP.md",
       "!/docs/clients",
       "!/docs/DEMO.md",
+      "!/docs/SHARING.md",
       "!/scripts",
       "/scripts/*",
       "!/scripts/release.mjs",
