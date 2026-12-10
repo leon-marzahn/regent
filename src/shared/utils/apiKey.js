@@ -1,28 +1,40 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
+import { loadOrCreateSecretFile } from "@/lib/secretFile";
 
-const API_KEY_SECRET = process.env.API_KEY_SECRET || "endpoint-proxy-api-key-secret";
+const KEY_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const KEY_ID_LENGTH = 24;
+const SECRET_FILE_NAME = "api-key-secret";
+let cachedFileSecret = null;
 
-/**
- * Generate 6-char random keyId
- */
+function getApiKeySecret() {
+  const configured = process.env.API_KEY_SECRET;
+  if (configured && configured.trim()) return configured;
+  if (!cachedFileSecret) {
+    cachedFileSecret = loadOrCreateSecretFile(SECRET_FILE_NAME);
+  }
+  return cachedFileSecret;
+}
+
 function generateKeyId() {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
   let result = "";
-  for (let i = 0; i < 6; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  for (let i = 0; i < KEY_ID_LENGTH; i++) {
+    result += KEY_ID_ALPHABET[crypto.randomInt(KEY_ID_ALPHABET.length)];
   }
   return result;
 }
 
-/**
- * Generate CRC (8-char HMAC)
- */
 function generateCrc(machineId, keyId) {
   return crypto
-    .createHmac("sha256", API_KEY_SECRET)
+    .createHmac("sha256", getApiKeySecret())
     .update(machineId + keyId)
     .digest("hex")
     .slice(0, 8);
+}
+
+function crcMatches(actual, expected) {
+  const actualBuf = Buffer.from(actual);
+  const expectedBuf = Buffer.from(expected);
+  return actualBuf.length === expectedBuf.length && crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 
 /**
@@ -51,14 +63,13 @@ export function parseApiKey(apiKey) {
 
   const parts = apiKey.split("-");
   
-  // New format: sk-{machineId}-{keyId}-{crc8} = 4 parts
   if (parts.length === 4) {
     const [, machineId, keyId, crc] = parts;
-    
-    // Validate CRC
+    if (!machineId || !keyId || !crc) return null;
+
     const expectedCrc = generateCrc(machineId, keyId);
-    if (crc !== expectedCrc) return null;
-    
+    if (!crcMatches(crc, expectedCrc)) return null;
+
     return { machineId, keyId, isNewFormat: true };
   }
   
@@ -76,14 +87,7 @@ export function parseApiKey(apiKey) {
  * @returns {boolean}
  */
 export function verifyApiKeyCrc(apiKey) {
-  const parsed = parseApiKey(apiKey);
-  if (!parsed) return false;
-  
-  // Old format doesn't have CRC, always valid if parsed
-  if (!parsed.isNewFormat) return true;
-  
-  // New format already verified in parseApiKey
-  return true;
+  return parseApiKey(apiKey) !== null;
 }
 
 /**

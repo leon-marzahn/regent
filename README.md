@@ -105,7 +105,8 @@ The full list, with comments, is in [`.env.example`](.env.example). The ones tha
 | `DATA_DIR` | Where the database lives (default `~/.regent`, `/app/data` in Docker). |
 | `CREDENTIALS_KEY` | Encryption key for stored credentials. Unset: `DATA_DIR/credentials.key` is generated and used. |
 | `CREDENTIALS_KEY_PREVIOUS` | Old keys during a rotation (`vp run rotate-credentials-key`). |
-| `API_KEY_SECRET`, `MACHINE_ID_SALT` | Server-side secrets with placeholder defaults. Set your own. |
+| `API_KEY_SECRET` | HMAC secret for API key checksums. Unset: `DATA_DIR/api-key-secret` is generated and used. |
+| `MACHINE_ID_SALT` | Server-side salt with a placeholder default. Set your own. |
 | `TRUSTED_PROXIES` | Reverse proxies besides loopback whose `X-Forwarded-For` is believed. |
 | `REGENT_UPDATE_CHECK` | `false` turns off the daily release check. |
 

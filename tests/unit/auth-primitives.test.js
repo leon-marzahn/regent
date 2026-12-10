@@ -139,7 +139,7 @@ describe("dashboardSession", () => {
 describe("API key format", () => {
   it("generated keys parse back to their machine and key ids", () => {
     const { key, keyId } = apiKey.generateApiKeyWithMachine("abcdef0123456789");
-    expect(key).toMatch(/^sk-abcdef0123456789-[a-z0-9]{6}-[0-9a-f]{8}$/);
+    expect(key).toMatch(/^sk-abcdef0123456789-[a-z0-9]{24}-[0-9a-f]{8}$/);
     expect(apiKey.parseApiKey(key)).toEqual({ machineId: "abcdef0123456789", keyId, isNewFormat: true });
     expect(apiKey.verifyApiKeyCrc(key)).toBe(true);
     expect(apiKey.isNewFormatKey(key)).toBe(true);
