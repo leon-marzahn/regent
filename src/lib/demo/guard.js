@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isSameOriginRequest } from "@/lib/auth/sameOrigin.js";
 import { DEMO_CONNECTION_PREFIX, DEMO_KEY_PREFIX, DEMO_NODE_ID } from "./seed.js";
 import {
   buildCannedAuthStatusResponse,
@@ -92,24 +93,6 @@ function matchesPrefix(pathname, prefix) {
 
 function refused(message = DEMO_READ_ONLY_ERROR) {
   return NextResponse.json({ error: message, code: "DEMO_READ_ONLY" }, { status: 403 });
-}
-
-function isSameOriginRequest(request) {
-  const origin = request.headers.get("origin");
-  const host = (request.headers.get("host") || "").toLowerCase();
-  if (origin) {
-    try {
-      const url = new URL(origin);
-      return (
-        (url.protocol === "http:" || url.protocol === "https:") &&
-        Boolean(host) &&
-        url.host.toLowerCase() === host
-      );
-    } catch {
-      return false;
-    }
-  }
-  return request.headers.get("sec-fetch-site") === "same-origin";
 }
 
 function isAllowedApiReadPath(pathname) {

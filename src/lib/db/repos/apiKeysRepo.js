@@ -96,3 +96,32 @@ export async function validateApiKey(key) {
   if (!row) return false;
   return row.isActive === 1 || row.isActive === true;
 }
+
+export async function rotateApiKey(id, currentKey, machineId) {
+  if (!id || !currentKey) return null;
+  const db = await getAdapter();
+  const targetMachineId =
+    machineId || (await (await import("@/shared/utils/machineId")).getConsistentMachineId());
+  const { generateApiKeyWithMachine } = await import("@/shared/utils/apiKey");
+  let result = null;
+  db.transaction(() => {
+    let nextKey = null;
+    for (let i = 0; i < 5; i++) {
+      const candidate = generateApiKeyWithMachine(targetMachineId).key;
+      if (!db.get(`SELECT 1 AS x FROM apiKeys WHERE key = ?`, [candidate])) {
+        nextKey = candidate;
+        break;
+      }
+    }
+    if (!nextKey) throw new Error("Failed to generate a unique API key");
+    const res = db.run(`UPDATE apiKeys SET key = ? WHERE id = ? AND key = ? AND isActive = 1`, [
+      nextKey,
+      id,
+      currentKey,
+    ]);
+    if ((res?.changes ?? 0) === 1) {
+      result = rowToKey(db.get(`SELECT * FROM apiKeys WHERE id = ?`, [id]));
+    }
+  });
+  return result;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTheme } from "@/shared/hooks/useTheme";
 import { Button, IconButton } from "../Button";
 import { cn } from "../cn";
@@ -9,6 +9,7 @@ import { Logo } from "../Logo";
 import { EmptyState, Eyebrow, Panel, SectionTitle } from "../Panel";
 import { Note } from "../SettingRow";
 import { Tag } from "../Tag";
+import { customerFetch, KeySection } from "./KeyRotation";
 
 // The key lives only in this tab's sessionStorage: never in the URL, never in a cookie.
 const STORAGE_KEY = "regent.customerKey";
@@ -82,11 +83,7 @@ function writeKey(k: string) {
 type Load = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string };
 
 async function fetchUsage(key: string): Promise<Usage> {
-  const res = await fetch("/api/customer/usage", {
-    cache: "no-store",
-    credentials: "omit",
-    headers: { Authorization: `Bearer ${key}` },
-  });
+  const res = await customerFetch("/api/customer/usage", key);
   const data = await res.json().catch(() => ({}));
   if (res.status === 429) throw new Error("Too many failed attempts. Wait a while and try again.");
   if (!res.ok)
@@ -102,16 +99,20 @@ export function CustomerView() {
   const [key, setKey] = useState("");
   const [usage, setUsage] = useState<Usage | null>(null);
   const [load, setLoad] = useState<Load>({ kind: "idle" });
+  const sessionRef = useRef(0);
 
   const open = useCallback(async (k: string) => {
+    const id = ++sessionRef.current;
     setLoad({ kind: "loading" });
     try {
       const u = await fetchUsage(k);
+      if (sessionRef.current !== id) return;
       writeKey(k);
       setKey(k);
       setUsage(u);
       setLoad({ kind: "idle" });
     } catch (e) {
+      if (sessionRef.current !== id) return;
       writeKey("");
       setUsage(null);
       setLoad({ kind: "error", message: (e as Error).message });
@@ -126,22 +127,46 @@ export function CustomerView() {
   }, [open]);
 
   const signOut = () => {
+    sessionRef.current += 1;
     writeKey("");
     setKey("");
     setUsage(null);
     setLoad({ kind: "idle" });
   };
 
+  const handleKeyRotated = useCallback((nextKey: string) => {
+    sessionRef.current += 1;
+    writeKey(nextKey);
+    setKey(nextKey);
+    setLoad({ kind: "idle" });
+  }, []);
+
+  const handleKeyRejected = useCallback((message: string) => {
+    sessionRef.current += 1;
+    writeKey("");
+    setKey("");
+    setUsage(null);
+    setLoad({ kind: "error", message });
+  }, []);
+
   return (
     <div className="min-h-dvh bg-bg text-text">
       <Header onSignOut={usage ? signOut : undefined} />
       <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 md:px-8">
         {usage ? (
-          <Dashboard
-            usage={usage}
-            refreshing={load.kind === "loading"}
-            onRefresh={() => void open(key)}
-          />
+          <>
+            <Dashboard
+              usage={usage}
+              refreshing={load.kind === "loading"}
+              onRefresh={() => void open(key)}
+            />
+            <KeySection
+              currentKey={key}
+              formatTime={utc}
+              onRotated={handleKeyRotated}
+              onKeyRejected={handleKeyRejected}
+            />
+          </>
         ) : (
           <KeyForm load={load} onSubmit={(k) => void open(k)} />
         )}

@@ -161,7 +161,7 @@ Use `CodeBlock` (`<pre>` in a `Panel overflow-hidden`, `text` or `children` as t
 
 ### Drawers & dialogs
 - **Drawer:** Usage's `RequestDrawer` is the reference: a right-side `aside role="dialog"`, `top-12` under the TopBar, `w-[min(560px,100vw)] border-l shadow-elev`, full-screen below `md`. Its header has prev (k) / next (j) / close (Esc) `IconButton`s.
-- **Dialogs:** `Dialog` and `ConfirmDialog` from `@/ui`. A centered `rounded-2xl` card (`size` `sm`–`xl`) on md+, a bottom sheet with full-width stacked buttons below `md`. They trap Tab, close on Esc / scrim / ×, lock page scroll, return focus to the trigger, and label the `role="dialog"` with the title (and `description`). Pass `dismissible={false}` while a request is in flight. `ConfirmDialog` (`title`, `message`, `confirmText`, `variant` `danger` default / `primary`, `confirmIcon`, `loading`) focuses Cancel first so a stray Enter never confirms, and can't be dismissed while `loading`. Prefer inline editing in the detail pane; use a dialog for confirmations and short single-field prompts (Combos' name dialog is the reference).
+- **Dialogs:** `Dialog` and `ConfirmDialog` from `@/ui`. A centered `rounded-2xl` card (`size` `sm`–`xl`) on md+, a bottom sheet with full-width stacked buttons below `md`. They trap Tab, close on Esc / scrim / ×, lock page scroll, return focus to the trigger, and label the `role="dialog"` with the title (and `description`). Pass `dismissible={false}` while a request is in flight, or when closing would lose something for good: Esc and the scrim do nothing and the × stays visible but disabled. `ConfirmDialog` (`title`, `message`, `confirmText`, `variant` `danger` default / `primary`, `confirmIcon`, `loading`) focuses Cancel first so a stray Enter never confirms, and can't be dismissed while `loading`. Prefer inline editing in the detail pane; use a dialog for confirmations and short single-field prompts (Combos' name dialog is the reference).
 - **Scrim:** `bg-scrim` (token `--color-scrim`) behind dialogs and the mobile nav drawer; never `bg-black/…`.
 - **Model picker:** to pick one model from groups you already have, use `ModelPicker` from `@/ui` (trigger + searchable dialog grouped by provider, a bottom sheet on mobile, ↑/↓/Enter, optional `recent` ids; Playground is the reference). For multi-select of combo steps, `ModelSelectModal` from `@/shared/components` (typed, no cast needed) is built on `Dialog`. Dialogs can stack (a picker opened from a dialog): only the top one handles Esc / Tab.
 - No page uses the legacy `Modal` / `ConfirmModal` any more; they were removed. Build every modal on `Dialog` / `ConfirmDialog`.
@@ -174,6 +174,26 @@ Use `CodeBlock` (`<pre>` in a `Panel overflow-hidden`, `text` or `children` as t
 ### Empty states
 - `EmptyState` with an icon, one sentence that says what to do, and the action.
 - An empty *filtered list* may be a single muted line (`px-2.5 py-6 text-center text-[12px] text-text-muted`).
+
+### Rotating a secret
+For any secret that dies the moment it is replaced and is shown only once:
+
+1. A **secondary** trigger in a settings-style row, away from what the page is read for.
+2. `ConfirmDialog` with `variant="danger"`. The message says the old secret stops at once and the new one is shown once. The dialog stays open with `loading` while the request runs.
+3. A **one-time reveal**: a `Dialog` with `dismissible={false}`, the secret in the copyable line with a `CopyButton`, and one primary button that closes it.
+4. Afterwards, a success `Note` under the row. It never shows the secret.
+5. Three error `Note`s: rate-limited, failed (nothing changed), and rejected (the current secret no longer works). Failed and rejected each say where to get a new secret when this page can't issue one.
+
+The key holder's page (`/customer`) is the reference:
+
+- **Where:** the last section of the page, `SectionTitle` "Your key" (icon `key`) over a `Panel px-5` with one `SettingRow`: "Rotate key", hint "Get a new key and turn this one off at once. Do this if the key may have leaked.", and a **secondary** `Button` "Rotate key" (icon `autorenew`). Last, so it is found when looked for and never hit while reading usage. Below `sm` the button stacks under the hint.
+- **Confirm:** `ConfirmDialog`, `variant="danger"`, title "Rotate this key?", message "Your current key stops working the moment you confirm. You get a new key, shown only once: put it in every tool that used the old one. Your usage and budget carry over.", confirm "Rotate key" (icon `autorenew`). It stays open with `loading` while the request runs.
+- **Reveal:** a `Dialog` with `dismissible={false}` (Esc and scrim do nothing; the × is disabled), title "Your new key", description "Copy it now. It's shown only this once and can't be shown again." The body is the copyable line (*Copy*: `font-mono`, `bg-bg-alt`, then `CopyButton` labelled "Copy new key"; the key wraps with `break-all`, never truncates), then `Note tone="warning"` "Your old key has stopped working. Replace it in every tool that uses it." The only way out is the primary "I've saved it" (icon `check`).
+- **After:** the page keeps the new key in place of the old one for this tab's session (the same `sessionStorage` slot), so it stays signed in. Under the row, `Note tone="success"` "Rotated at `<time>`. This tab now uses the new key; the old one no longer works." `<time>` is when the rotation happened, formatted by the page's existing `utc()` helper (for example "9 Dec, 14:02 UTC"). The key itself is never shown again.
+- **Errors**, each as a `Note` under the row after the confirm dialog closes:
+  - Rate-limited (429): `danger`, "Too many attempts. Try again in `<wait>`. Your current key still works." `<wait>` comes from `Retry-After`: "1 minute" for up to 60 seconds, otherwise "`<n>` minutes" rounded up. The button stays disabled until the wait is over. If `Retry-After` is missing or not a number, `<wait>` is "a moment" and the button stays enabled.
+  - Failed (5xx, network): `danger`, "Couldn't rotate the key. Nothing changed: your current key still works. Try again." Before saying "nothing changed", the page re-checks the current key with the usage request. If that is refused, the rotation may have happened without the new key reaching the page, so it follows the rejected case.
+  - Rejected (401): the current key no longer works, so the page signs out to the key form with the field error "This key no longer works. It may have been rotated in another tab or turned off. Enter your current key. If you don't have it, ask whoever gave you the key for a new one."
 
 ### Type sizes in practice
 Use the scale from *Type* above: 13px base, `text-xs`, and 11px meta. The `text-[11px]` / `text-[12px]` / `text-[13px]` literals are accepted spellings of it. Other one-off pixel values (`mt-[22px]`, `h-[19px]`) are not: align with flex/grid instead.

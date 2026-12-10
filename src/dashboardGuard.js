@@ -22,7 +22,7 @@ const PUBLIC_API_PATHS = [
 
 // Public exact paths only (no sub-paths). Customer view: authenticated by the caller's
 // own API key inside the handler (constant-time lookup, per-IP failure limiter, off by default).
-const PUBLIC_API_EXACT = ["/api/customer/usage"];
+const PUBLIC_API_EXACT = ["/api/customer/usage", "/api/customer/rotate"];
 
 // Public top-level prefixes (LLM API endpoints with their own API key auth).
 // Keep root-level rewrites here too: middleware runs before Next.js rewrites.

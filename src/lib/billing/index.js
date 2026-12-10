@@ -188,22 +188,27 @@ export async function planForApiKey(apiKey) {
   return planFor(config, rec?.id);
 }
 
-async function billingContext(apiKey) {
-  const config = await loadConfig();
-  const rec = apiKey ? await getApiKeyByKey(apiKey) : null;
-  return { plan: planFor(config, rec?.id), nodePrefixes: config.nodePrefixes };
+async function resolveBillingKeyId(entry) {
+  if (typeof entry?.apiKeyId === "string" && entry.apiKeyId) return entry.apiKeyId;
+  const apiKey = typeof entry?.apiKey === "string" && entry.apiKey ? entry.apiKey : null;
+  if (!apiKey) return null;
+  return (await getApiKeyByKey(apiKey))?.id ?? null;
 }
 
-/**
- * Charge for a usage entry whose `cost` is already set. Requests without an API key
- * (local use) aren't billed to anyone: charge = cost. Never throws.
- */
+async function billingContext(keyId) {
+  const config = await loadConfig();
+  return { plan: planFor(config, keyId), nodePrefixes: config.nodePrefixes };
+}
+
 export async function chargeFor(entry) {
   const cost = Number(entry?.cost) || 0;
   try {
-    const apiKey = typeof entry.apiKey === "string" && entry.apiKey ? entry.apiKey : null;
-    if (!apiKey) return cost;
-    const { plan, nodePrefixes } = await billingContext(apiKey);
+    const hasKey =
+      (typeof entry?.apiKeyId === "string" && entry.apiKeyId) ||
+      (typeof entry?.apiKey === "string" && entry.apiKey);
+    if (!hasKey) return cost;
+    const keyId = await resolveBillingKeyId(entry);
+    const { plan, nodePrefixes } = await billingContext(keyId);
     return computeCharge(entry, plan, nodePrefixes);
   } catch (e) {
     console.warn(`[billing] charge fell back to cost: ${e?.message || e}`);

@@ -37,6 +37,7 @@ const PUBLIC = [
   // Deliberately public: the customer view authenticates with the caller's own API key
   // in the handler (src/lib/customerView). Covered by tests/unit/customer-view.test.js.
   /^\/api\/customer\/usage$/,
+  /^\/api\/customer\/rotate$/,
   // Deliberately public: the T3 usage hub checks REGENT_MANAGEMENT_KEY in the handler.
   // Covered by tests/unit/management-hub.test.js.
   /^\/v0\/management\/x$/,
@@ -109,8 +110,14 @@ describe("dashboard API auth gate", () => {
 
   it("the customer view is reachable without a session (its handler checks the key)", async () => {
     expect(await proxy(request("/api/customer/usage"))).toBe(mocks.next);
-    // Exact path only: neighbours and sub-paths stay behind dashboard auth.
-    for (const p of ["/api/customers", "/api/customer", "/api/customer/other", "/api/customer/usage/x"])
+    expect(await proxy(request("/api/customer/rotate"))).toBe(mocks.next);
+    for (const p of [
+      "/api/customers",
+      "/api/customer",
+      "/api/customer/other",
+      "/api/customer/usage/x",
+      "/api/customer/rotate/x",
+    ])
       expect(await proxy(request(p))).not.toBe(mocks.next);
   });
 
