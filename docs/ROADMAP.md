@@ -30,3 +30,11 @@ Make running Regent long-term boring and recoverable:
 
 - `regent backup` and `regent restore`, and Settings → Backup, cover the SQLite database together with `credentials.key`.
 - Upgrade steps in [`docs/UPDATES.md`](UPDATES.md), and an upgrade-notes section on each release.
+
+## 5. Launch assets (done)
+
+Everything a newcomer needs to decide in a minute:
+
+- A 60-second demo clip in the README.
+- A tutorial for [sharing Regent with a teammate](SHARING.md).
+- An honest [comparison](COMPARISON.md) with 9Router, LiteLLM and OpenRouter.
