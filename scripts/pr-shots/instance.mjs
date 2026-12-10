@@ -42,49 +42,125 @@ export const VIEWPORTS = /** @type {const} */ ([
   ],
 ]);
 
-/** @param {{ port?: number, keep?: boolean, mode?: "dev" | "prod" }} [opts] */
-export async function startInstance(opts = {}) {
-  // seed.mjs refuses to run unless HOME contains "pr-shots-".
-  const tmp = mkdtempSync(join(tmpdir(), "pr-shots-"));
-  const password = randomBytes(12).toString("hex");
-  const port = opts.port || (await freePort());
-  // Bound to loopback only: the instance has a known-to-us password and demo data.
+/**
+ * @param {{ tmp: string, port: number, password: string, demo?: boolean,
+ *   parent?: NodeJS.ProcessEnv }} opts
+ */
+export function instanceEnv({ tmp, port, password, demo = false, parent = process.env }) {
+  const { REGENT_DEMO: _demo, INITIAL_PASSWORD: _password, ...inherited } = parent;
+  const home = join(tmp, "home");
   const base = `http://127.0.0.1:${port}`;
-  const env = {
-    ...process.env,
+  return {
+    ...inherited,
+    ...(demo ? { REGENT_DEMO: "1" } : { INITIAL_PASSWORD: password }),
     DATA_DIR: join(tmp, "data"),
-    HOME: join(tmp, "home"),
-    USERPROFILE: join(tmp, "home"),
-    APPDATA: join(tmp, "home"),
-    INITIAL_PASSWORD: password,
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: home,
     PORT: String(port),
     HOSTNAME: "127.0.0.1",
     NEXT_PUBLIC_BASE_URL: base,
     NEXT_TELEMETRY_DISABLED: "1",
     NODE_NO_WARNINGS: "1",
   };
-  mkdirSync(env.HOME, { recursive: true });
+}
 
+export class ServerProcess {
+  /** @param {import("node:child_process").ChildProcess} child */
+  constructor(child) {
+    this.child = child;
+    this.group = child.pid;
+    this.exited = new Promise((resolve) => child.once("exit", () => resolve()));
+  }
+
+  static spawn(cmd, argv, options) {
+    return new ServerProcess(spawn(cmd, argv, { ...options, detached: true }));
+  }
+
+  signalGroup(signal) {
+    try {
+      process.kill(-this.group, signal);
+    } catch {}
+  }
+
+  async stop(graceMs = 10_000) {
+    this.signalGroup("SIGTERM");
+    await Promise.race([this.exited, new Promise((r) => setTimeout(r, graceMs).unref())]);
+    this.signalGroup("SIGKILL");
+    await this.exited;
+  }
+}
+
+const STOP_SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM"]);
+
+/**
+ * @param {() => Promise<void>} stop
+ * @param {() => void} stopNowOnExit
+ * @returns {() => void}
+ */
+export function stopOnSignals(stop, stopNowOnExit, proc = process) {
+  const onSignal = (signal) => {
+    console.error(`${signal}: stopping the instance`);
+    void stop()
+      .catch((e) => console.error(`could not clean up: ${e.message}`))
+      .finally(() => proc.exit(130));
+  };
+  for (const s of STOP_SIGNALS) proc.on(s, onSignal);
+  proc.on("exit", stopNowOnExit);
+  return () => {
+    for (const s of STOP_SIGNALS) proc.off(s, onSignal);
+    proc.off("exit", stopNowOnExit);
+  };
+}
+
+/** @param {{ port?: number, keep?: boolean, mode?: "dev" | "prod", demo?: boolean }} [opts] */
+export async function startInstance(opts = {}) {
+  const demo = opts.demo ?? false;
+  const tmp = mkdtempSync(join(tmpdir(), "pr-shots-"));
+  const password = randomBytes(12).toString("hex");
+  const port = opts.port || (await freePort());
+  const env = instanceEnv({ tmp, port, password, demo });
+  const base = env.NEXT_PUBLIC_BASE_URL;
+  mkdirSync(env.HOME, { recursive: true });
+  const scratch = join(tmp, "scratch");
+  mkdirSync(scratch);
+
+  /** @type {ServerProcess | undefined} */
   let server;
   let browser;
   /** @type {"dev" | "prod"} */
   let mode = "dev";
-  const stop = async () => {
-    await browser?.close().catch(() => {});
-    if (server?.pid) {
+  let stopping;
+  const removeTmp = () => {
+    if (!opts.keep) rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  };
+  const releaseHooks = stopOnSignals(
+    () => stop(),
+    () => {
+      server?.signalGroup("SIGKILL");
       try {
-        process.kill(-server.pid, "SIGTERM");
+        removeTmp();
       } catch {}
-    }
-    if (!opts.keep) rmSync(tmp, { recursive: true, force: true });
+    },
+  );
+  const stop = () => {
+    stopping ??= (async () => {
+      await server?.stop();
+      removeTmp();
+      releaseHooks();
+      await browser?.close().catch(() => {});
+    })();
+    return stopping;
   };
 
   try {
-    await run(
-      "node",
-      ["--import", "./scripts/pr-shots/register.mjs", "scripts/pr-shots/seed.mjs"],
-      env,
-    );
+    if (!demo) {
+      await run(
+        "node",
+        ["--import", "./scripts/pr-shots/register.mjs", "scripts/pr-shots/seed.mjs"],
+        env,
+      );
+    }
     mode = opts.mode ?? "dev";
     if (mode === "prod") {
       env.NEXT_DIST_DIR = ".next-smoke";
@@ -98,24 +174,20 @@ export async function startInstance(opts = {}) {
       mode === "prod"
         ? ["node", "custom-server.js", "--hostname", "127.0.0.1", "--port", String(port)]
         : ["bunx", "next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)];
-    server = spawn(cmd, argv, {
-      cwd: root,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
+    server = ServerProcess.spawn(cmd, argv, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const { child } = server;
     let log = "";
-    server.stdout.on("data", (d) => (log += d));
-    server.stderr.on("data", (d) => (log += d));
-    await waitFor(server, `${base}/api/health`, 180_000, () => log);
+    child.stdout.on("data", (d) => (log += d));
+    child.stderr.on("data", (d) => (log += d));
+    await waitFor(child, `${base}/api/health`, 180_000, () => log);
     browser = await chromium.launch();
   } catch (e) {
     await stop();
     throw e;
   }
 
-  /** A logged-in context with default mocks applied. */
-  async function newContext(viewportName, theme = "light") {
+  /** @param {{ reducedMotion?: "reduce" | "no-preference" }} [options] */
+  async function newContext(viewportName, theme = "light", { reducedMotion = "reduce" } = {}) {
     const vp = VIEWPORTS.find(([n]) => n === viewportName);
     if (!vp) throw new Error(`unknown viewport ${viewportName}`);
     const [, viewport, device] = vp;
@@ -124,15 +196,16 @@ export async function startInstance(opts = {}) {
       viewport,
       colorScheme: theme,
       deviceScaleFactor: 1,
-      reducedMotion: "reduce",
+      reducedMotion,
     });
+    if (demo) return context;
     const login = await context.request.post(`${base}/api/auth/login`, { data: { password } });
     if (!login.ok()) throw new Error(`login failed: ${login.status()} ${await login.text()}`);
     await applyMocks(context, defaultMocks);
     return context;
   }
 
-  return { base, mode, newContext, stop };
+  return { base, mode, scratch, newContext, stop };
 }
 
 export async function applyMocks(context, mocks) {
